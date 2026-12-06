@@ -28,7 +28,7 @@ COPY packages/shared-go ./packages/shared-go
 COPY apps/auth-service ./apps/auth-service
 RUN cd apps/auth-service && go build -o /out/auth-service ./cmd
 
-FROM alpine:3.24
+FROM alpine:3.25
 # Ahead of the nonce so a daily refresh does not re-create the user (adduser
 # stamps the day into /etc/shadow).
 RUN adduser -D -u 10001 app
