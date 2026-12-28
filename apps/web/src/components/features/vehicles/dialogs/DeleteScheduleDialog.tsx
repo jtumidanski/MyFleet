@@ -35,6 +35,9 @@ export function DeleteScheduleDialog({
   const deleteSchedule = useDeleteMaintenanceSchedule(schedule.attributes.vehicleId);
   // A ref, because the close that follows a delete reads it before any rerender.
   const deleted = useRef(false);
+  // AlertDialog has no Trigger to return focus to here, so Radix would leave it
+  // on <body>. `DialogContent` does this itself; AlertDialog's content does not.
+  const openerRef = useRef<HTMLElement | null>(null);
 
   const handleDelete = async () => {
     try {
@@ -55,10 +58,15 @@ export function DeleteScheduleDialog({
       onOpenChange={(next) => !deleteSchedule.isPending && onOpenChange(next)}
     >
       <AlertDialogContent
+        // Runs before Radix moves focus into the dialog.
+        onOpenAutoFocus={() => {
+          openerRef.current = document.activeElement as HTMLElement | null;
+        }}
         onCloseAutoFocus={(e) => {
-          if (!deleted.current) return;
+          const target = deleted.current ? returnFocusRef.current : openerRef.current;
+          if (!target?.isConnected) return;
           e.preventDefault();
-          returnFocusRef.current?.focus();
+          target.focus();
         }}
       >
         <AlertDialogHeader>

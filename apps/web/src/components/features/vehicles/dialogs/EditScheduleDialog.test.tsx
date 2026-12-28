@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { useState } from 'react';
 import { toast } from 'sonner';
 import { EditScheduleDialog } from './EditScheduleDialog';
 import { maintenanceScheduleService } from '../../../../services/api/MaintenanceScheduleService';
@@ -37,23 +38,43 @@ const schedule: MaintenanceSchedule = {
   },
 };
 
-function renderDialog() {
+/** Mirrors the page: the dialog is mounted only while open, from a button that stays. */
+function Harness({ onClose }: { onClose: (open: boolean) => void }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Open
+      </button>
+      {open && (
+        <EditScheduleDialog
+          open={open}
+          onOpenChange={(next) => {
+            onClose(next);
+            setOpen(next);
+          }}
+          schedule={schedule}
+          categoryName="Oil Change"
+          currentMileage={40000}
+        />
+      )}
+    </>
+  );
+}
+
+async function renderDialog() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   const onOpenChange = vi.fn();
+  const user = userEvent.setup();
   render(
     <QueryClientProvider client={client}>
-      <EditScheduleDialog
-        open
-        onOpenChange={onOpenChange}
-        schedule={schedule}
-        categoryName="Oil Change"
-        currentMileage={40000}
-      />
+      <Harness onClose={onOpenChange} />
     </QueryClientProvider>,
   );
-  return { onOpenChange, user: userEvent.setup() };
+  await user.click(screen.getByRole('button', { name: 'Open' }));
+  return { onOpenChange, user };
 }
 
 const patch = vi.mocked(maintenanceScheduleService.patch);
@@ -72,7 +93,7 @@ const save = (user: ReturnType<typeof userEvent.setup>) =>
 
 describe('EditScheduleDialog', () => {
   it('saves an unchanged schedule with its original due instant, then closes', async () => {
-    const { user, onOpenChange } = renderDialog();
+    const { user, onOpenChange } = await renderDialog();
 
     await save(user);
 
@@ -93,11 +114,28 @@ describe('EditScheduleDialog', () => {
   });
 
   it.each([
+    [
+      'Cancel',
+      (user: ReturnType<typeof userEvent.setup>) =>
+        user.click(screen.getByRole('button', { name: 'Cancel' })),
+    ],
+    ['Escape', (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}')],
+    ['a save', save],
+  ])('returns focus to the opener after %s', async (_name, close) => {
+    const { user } = await renderDialog();
+
+    await close(user);
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Open' })).toHaveFocus());
+  });
+
+  it.each([
     ['Schedule not found', 'Schedule not found'],
     ['', 'Could not update maintenance schedule'],
   ])('stays open after the failure "%s"', async (message, shown) => {
     patch.mockRejectedValue(new Error(message));
-    const { user, onOpenChange } = renderDialog();
+    const { user, onOpenChange } = await renderDialog();
 
     await save(user);
 

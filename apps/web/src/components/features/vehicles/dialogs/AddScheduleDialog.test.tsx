@@ -93,7 +93,10 @@ beforeEach(() => {
   vi.mocked(maintenanceCategoryService.list).mockResolvedValue({ data: categories });
 });
 
-describe('AddScheduleDialog — create payload', () => {
+// These drive several Radix popovers in turn. The slowest takes about 2 s in a
+// full run and has passed the 5 s default on a busy machine, after which it kept
+// driving the shared `screen` and failed the next test too.
+describe('AddScheduleDialog — create payload', { timeout: 15_000 }, () => {
   it('sends a recurring schedule with its intervals and first-due anchor', async () => {
     const user = userEvent.setup();
     renderDialog();

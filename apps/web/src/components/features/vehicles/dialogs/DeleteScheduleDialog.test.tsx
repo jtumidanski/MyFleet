@@ -40,7 +40,8 @@ function schedule(overrides: Partial<MaintenanceScheduleAttributes> = {}): Maint
 
 /**
  * Mirrors the page: the dialog is mounted only while open, and an opener that
- * outlives the close stands in for the card's Delete button.
+ * outlives the close stands in for the card's Delete button. The section is
+ * where focus goes once that button is gone.
  */
 function Harness({
   item,
@@ -120,12 +121,17 @@ describe('DeleteScheduleDialog', () => {
     );
   });
 
-  it('makes no request when cancelled', async () => {
+  it.each([
+    ['Cancel', (user: ReturnType<typeof userEvent.setup>) => user.click(cancelButton())],
+    ['Escape', (user: ReturnType<typeof userEvent.setup>) => user.keyboard('{Escape}')],
+  ])('makes no request on %s and returns focus to the opener', async (_name, dismiss) => {
     const { user, onOpenChange } = await renderDialog();
 
-    await user.click(cancelButton());
+    await dismiss(user);
 
     expect(onOpenChange).toHaveBeenCalledWith(false);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Open' })).toHaveFocus());
+    expect(screen.getByTestId('section')).not.toHaveFocus();
     await expectNoCall(remove);
   });
 
