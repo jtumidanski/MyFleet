@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"github.com/sirupsen/logrus"
+	"gorm.io/gorm"
 
 	"github.com/jtumidanski/myfleet/apps/fleet-service/internal/mileage"
 	"github.com/jtumidanski/myfleet/packages/shared-go/server"
@@ -41,7 +42,20 @@ func (pr *Processor) ListByVehicle(vehicleID string, categoryIDs []string, page 
 
 // Create inserts a new maintenance record.
 func (pr *Processor) Create(m Model) (Model, error) {
-	return pr.a.Insert(m, mileageEntryForCreate(m))
+	return pr.a.Insert(m, mileageEntryForCreate(m), nil)
+}
+
+// CreateAndAdvance inserts a new maintenance record and advances in.ScheduleIDs
+// in the same transaction, filling in.Record with the stored record. With no
+// advancer wired it writes nothing rather than dropping the selection.
+func (pr *Processor) CreateAndAdvance(m Model, advancer ScheduleAdvancer, in AdvanceInput) (Model, error) {
+	if advancer == nil {
+		return Model{}, errors.New("maintenance record: no schedule advancer wired")
+	}
+	return pr.a.Insert(m, mileageEntryForCreate(m), func(tx *gorm.DB, created Model) error {
+		in.Record = created
+		return advancer.AdvanceForRecordTx(tx, in)
+	})
 }
 
 // mileageEntryForCreate returns the ledger entry a new record contributes, or

@@ -312,7 +312,7 @@ func main() {
 				mileage.InitializeRoutes(log, db, vehicleProc, mileageAdmin)(pr)
 				fuel.InitializeRoutes(log, db, vehicleProc, activity.Record, emitFuelLogged, mileageAdmin)(pr)
 				maintenancecategory.InitializeRoutes(log, db)(pr)
-				maintenancerecord.InitializeRoutes(log, db, vehicleProc, categoryProc, mediaClient, mileageAdmin)(pr)
+				maintenancerecord.InitializeRoutes(log, db, vehicleProc, categoryProc, mediaClient, mileageAdmin, completionDeps)(pr)
 				maintenanceschedule.InitializeRoutes(log, db, vehicleProc, completionDeps)(pr)
 				activity.InitializeRoutes(log, db, vehicleProc)(pr)
 				dashboard.InitializeRoutes(log, db, scheduleProc, activityProc, vehicleProc)(pr)

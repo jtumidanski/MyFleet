@@ -7,6 +7,10 @@ import { maintenanceRecordService } from '../../../../services/api/MaintenanceRe
 import { expectNoCall, flushPending } from '../../../../test/expectNoCall';
 import type { MaintenanceCategory } from '../../../../types/models/maintenanceCategory';
 import type { MaintenanceRecord } from '../../../../types/models/maintenanceRecord';
+import type {
+  MaintenanceSchedule,
+  MaintenanceScheduleAttributes,
+} from '../../../../types/models/maintenanceSchedule';
 
 vi.mock('../../../../services/api/MaintenanceRecordService', () => ({
   maintenanceRecordService: { listByVehicle: vi.fn() },
@@ -544,6 +548,36 @@ describe('MaintenanceScheduleForm — kept input', () => {
   });
 });
 
+describe('MaintenanceScheduleForm — cleared after a remount', () => {
+  it('shows a cleared last-done odometer as empty, then takes exactly the new value', async () => {
+    const { user, onSubmit } = renderForm();
+    await everyFiveThousandMiles(user);
+    await chooseOption(user, 'Enter it myself');
+    await fill(user, LAST_DONE_ODOMETER, '61000');
+
+    await chooseOption(user, 'Not sure, start from today');
+    expect(queryInput(LAST_DONE_ODOMETER)).not.toBeInTheDocument();
+    await chooseOption(user, 'Enter it myself');
+    expect(input(LAST_DONE_ODOMETER)).toHaveValue(61000);
+
+    await user.clear(input(LAST_DONE_ODOMETER));
+    expect(input(LAST_DONE_ODOMETER)).toHaveValue(null);
+    await save(user);
+    expect(
+      await screen.findByText('Enter the odometer when this was last done'),
+    ).toBeInTheDocument();
+    await expectNoCall(onSubmit, 'onSubmit');
+
+    await user.type(input(LAST_DONE_ODOMETER), '62000');
+    expect(input(LAST_DONE_ODOMETER)).toHaveValue(62000);
+    await save(user);
+
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ dueMileage: 67000 })),
+    );
+  });
+});
+
 describe('MaintenanceScheduleForm — errors and warnings', () => {
   it('refuses to start from today without an odometer reading', async () => {
     const { user, onSubmit } = renderForm({ currentMileage: undefined });
@@ -674,5 +708,162 @@ describe('MaintenanceScheduleForm — errors and warnings', () => {
       oneTime: true,
       dueMileage: 63538,
     });
+  });
+});
+
+function existingSchedule(
+  overrides: Partial<MaintenanceScheduleAttributes> = {},
+): MaintenanceSchedule {
+  return {
+    id: 's1',
+    type: 'maintenanceSchedules',
+    attributes: {
+      vehicleId: 'v1',
+      categoryId: 'c1',
+      recurrenceType: 'hybrid',
+      intervalMonths: 6,
+      intervalMiles: 5000,
+      oneTime: false,
+      lastCompletedDate: '2026-10-01T00:00:00Z',
+      lastCompletedMileage: 62000,
+      status: 'ok',
+      severity: 'informational',
+      active: true,
+      ...overrides,
+    },
+  };
+}
+
+function renderEdit(overrides: Partial<MaintenanceScheduleAttributes> = {}) {
+  return renderForm({
+    categories: [],
+    editing: { schedule: existingSchedule(overrides), categoryName: 'Oil Change' },
+  });
+}
+
+const NEXT_DUE_ODOMETER = 'Next due odometer (miles)';
+
+describe('MaintenanceScheduleForm — edit', () => {
+  it.each([
+    [false, 'Repeats'],
+    [true, 'One time'],
+  ])('shows the category and kind as text (oneTime %s)', (oneTime, kind) => {
+    renderEdit({ oneTime });
+
+    expect(screen.getByText('Oil Change')).toBeInTheDocument();
+    expect(screen.getByText(kind)).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Category' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Does this repeat?' })).not.toBeInTheDocument();
+  });
+
+  it('opens on the current due point', async () => {
+    renderEdit();
+
+    await screen.findByRole('radio', { name: 'From your records' });
+    expect(radio('Set the next due point')).toBeChecked();
+    expect(input('Next due date')).toHaveValue('2027-04-01');
+    expect(input(NEXT_DUE_ODOMETER)).toHaveValue(67000);
+  });
+
+  it('can be edited and saved while the lookup is pending', async () => {
+    listByVehicle.mockReturnValue(deferred().promise);
+    const { user, onSubmit } = renderEdit();
+
+    expect(radio('Set the next due point')).toBeChecked();
+    expect(saveButton()).toBeEnabled();
+    await fill(user, NEXT_DUE_ODOMETER, '68000');
+    await save(user);
+
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ dueMileage: 68000 })),
+    );
+  });
+
+  it('can be edited and saved after the lookup fails', async () => {
+    listByVehicle.mockRejectedValue(new Error('unavailable'));
+    const { user, onSubmit } = renderEdit();
+    await screen.findByText(FAILED_LOOKUP);
+
+    expect(radio('Set the next due point')).toBeChecked();
+    expect(saveButton()).toBeEnabled();
+    await fill(user, NEXT_DUE_ODOMETER, '68000');
+    await save(user);
+
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ dueMileage: 68000 })),
+    );
+  });
+
+  it('keeps the due point when only an interval changes', async () => {
+    const { user, onSubmit } = renderEdit();
+    await fill(user, 'Every (miles)', '7500');
+
+    expect(preview()).toHaveTextContent('Apr 1, 2027');
+    expect(preview()).toHaveTextContent('67,000 mi');
+    await save(user);
+
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith({
+        categoryId: 'c1',
+        recurrenceType: 'hybrid',
+        oneTime: false,
+        intervalMonths: 6,
+        intervalMiles: 7500,
+        dueDate: '2027-04-01',
+        dueMileage: 67000,
+      }),
+    );
+  });
+
+  it('leaves a cleared number empty and asks for it again', async () => {
+    const { user, onSubmit } = renderEdit();
+
+    for (const name of ['Every (months)', 'Every (miles)', NEXT_DUE_ODOMETER]) {
+      await user.clear(input(name));
+      expect(input(name), name).toHaveValue(null);
+    }
+    await save(user);
+
+    expect(await screen.findByText('Enter the next due odometer')).toBeInTheDocument();
+    expect(screen.getByText('Enter how many months between services')).toBeInTheDocument();
+    expect(screen.getByText('Enter how many miles between services')).toBeInTheDocument();
+    await expectNoCall(onSubmit, 'onSubmit');
+  });
+
+  it.each<[string, string[], string[]]>([
+    [
+      'Time',
+      ['Every (miles)', NEXT_DUE_ODOMETER],
+      ['Enter how many miles between services', 'Enter the next due odometer'],
+    ],
+    ['Mileage', ['Every (months)'], ['Enter how many months between services']],
+  ])('keeps a cleared number empty across a round trip through %s', async (axis, names, errors) => {
+    const { user, onSubmit } = renderEdit();
+    for (const name of names) await user.clear(input(name));
+
+    await chooseAxis(user, axis);
+    for (const name of names) expect(queryInput(name), name).not.toBeInTheDocument();
+    await chooseAxis(user, 'Whichever comes first');
+
+    for (const name of names) expect(input(name), name).toHaveValue(null);
+    await save(user);
+
+    for (const message of errors) expect(await screen.findByText(message)).toBeInTheDocument();
+    for (const name of names) expect(input(name), name).toHaveValue(null);
+    await expectNoCall(onSubmit, 'onSubmit');
+  });
+
+  it('recomputes the due point when started from today', async () => {
+    const { user, onSubmit } = renderEdit();
+    await chooseOption(user, 'Not sure, start from today');
+
+    expect(preview()).toHaveTextContent('70,328 mi');
+    await save(user);
+
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({ dueDate: '2027-06-28', dueMileage: 70328 }),
+      ),
+    );
   });
 });

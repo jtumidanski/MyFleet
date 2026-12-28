@@ -16,6 +16,10 @@ interface UpcomingScheduleStripProps {
   onAddSchedule: () => void;
   onComplete: (schedule: MaintenanceSchedule) => void;
   onConvert: (schedule: MaintenanceSchedule) => void;
+  onEdit: (schedule: MaintenanceSchedule) => void;
+  onDelete: (schedule: MaintenanceSchedule) => void;
+  /** The whole section, focusable so focus can land here when a card goes away. */
+  sectionRef?: React.Ref<HTMLDivElement>;
 }
 
 /** Epoch millis of a completion, or 0 when there is none. */
@@ -55,11 +59,14 @@ export function UpcomingScheduleStrip({
   onAddSchedule,
   onComplete,
   onConvert,
+  onEdit,
+  onDelete,
+  sectionRef,
 }: UpcomingScheduleStripProps) {
   const sorted = [...schedules].sort(compareSchedules);
 
   return (
-    <Card>
+    <Card ref={sectionRef} tabIndex={-1} role="region" aria-label="Upcoming maintenance">
       <CardHeader className="flex-row items-center justify-between space-y-0">
         <CardTitle className="text-base font-semibold">Upcoming maintenance</CardTitle>
         {canWrite && (
@@ -84,6 +91,8 @@ export function UpcomingScheduleStrip({
                 canWrite={canWrite}
                 onComplete={onComplete}
                 onConvert={onConvert}
+                onEdit={onEdit}
+                onDelete={onDelete}
               />
             ))}
           </div>

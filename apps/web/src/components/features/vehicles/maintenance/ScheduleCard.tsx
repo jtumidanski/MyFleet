@@ -1,8 +1,14 @@
+import { Pencil, Trash2 } from 'lucide-react';
 import { Button } from '../../../ui/button';
 import { SeverityChip } from './SeverityChip';
 import { cn } from '../../../../lib/utils';
 import { apiDateToDateOnly, formatDateOnly } from '../../../../lib/dateOnly';
-import { tracksMileage, tracksTime, type TrackBy } from '../../../../lib/maintenanceDue';
+import {
+  recurrenceLine,
+  tracksMileage,
+  tracksTime,
+  type TrackBy,
+} from '../../../../lib/maintenanceDue';
 import type { MaintenanceSchedule } from '../../../../types/models/maintenanceSchedule';
 
 interface ScheduleCardProps {
@@ -11,34 +17,8 @@ interface ScheduleCardProps {
   canWrite: boolean;
   onComplete: (schedule: MaintenanceSchedule) => void;
   onConvert: (schedule: MaintenanceSchedule) => void;
-}
-
-/**
- * The recurrence line answers "when is this due, and does it repeat".
- *
- * A one-time schedule has no interval to state, so it states its due point
- * instead — which is also the only place in the card where `dueDate` /
- * `dueMileage` are read directly rather than through `nextDue*`. That is
- * deliberate: `nextDue*` is refreshed by the hourly recompute and can lag the
- * anchor the user just chose.
- */
-function recurrenceLine(schedule: MaintenanceSchedule): string {
-  const { recurrenceType, intervalMonths, intervalMiles, oneTime, dueDate, dueMileage } =
-    schedule.attributes;
-
-  const parts: string[] = [];
-  if (oneTime) {
-    if (dueDate) parts.push(`due ${formatDateOnly(apiDateToDateOnly(dueDate))}`);
-    if (dueMileage) parts.push(`at ${dueMileage.toLocaleString()} miles`);
-  } else {
-    if (intervalMonths) {
-      parts.push(`every ${intervalMonths} month${intervalMonths === 1 ? '' : 's'}`);
-    }
-    if (intervalMiles) {
-      parts.push(`every ${intervalMiles.toLocaleString()} miles`);
-    }
-  }
-  return parts.length > 0 ? parts.join(' · ') : recurrenceType;
+  onEdit: (schedule: MaintenanceSchedule) => void;
+  onDelete: (schedule: MaintenanceSchedule) => void;
 }
 
 /** How the API encodes an unset date: Go's zero time. */
@@ -82,7 +62,7 @@ function completedLine(schedule: MaintenanceSchedule): string {
  *
  * Three states, in the order the checks read:
  *  - inactive: de-emphasized, no tone border, a completion line, no Complete
- *    button, and — for a one-time schedule — a Set up recurrence action
+ *    or Edit button, and — for a one-time schedule — a Set up recurrence action
  *    (FR-UI-3, FR-CONV-4's second entry point).
  *  - active one-time: a One-time badge and a stated due point (FR-UI-2).
  *  - active recurring: the interval, and under it the next due point.
@@ -97,6 +77,8 @@ export function ScheduleCard({
   canWrite,
   onComplete,
   onConvert,
+  onEdit,
+  onDelete,
 }: ScheduleCardProps) {
   const { status, severity, active, oneTime } = schedule.attributes;
   const nextDue = nextDueLine(schedule);
@@ -134,16 +116,43 @@ export function ScheduleCard({
 
       {nextDue && <p className="text-xs text-muted-foreground">{nextDue}</p>}
 
-      {canWrite && active && (
-        <Button type="button" size="sm" variant="outline" onClick={() => onComplete(schedule)}>
-          Complete
-        </Button>
-      )}
-
-      {canWrite && !active && oneTime && (
-        <Button type="button" size="sm" variant="outline" onClick={() => onConvert(schedule)}>
-          Set up recurrence
-        </Button>
+      {canWrite && (
+        <div className="flex flex-wrap items-center gap-2">
+          {active && (
+            <Button type="button" size="sm" variant="outline" onClick={() => onComplete(schedule)}>
+              Complete
+            </Button>
+          )}
+          {!active && oneTime && (
+            <Button type="button" size="sm" variant="outline" onClick={() => onConvert(schedule)}>
+              Set up recurrence
+            </Button>
+          )}
+          <div className="ml-auto flex gap-1">
+            {active && (
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="h-9 w-9"
+                aria-label={`Edit ${categoryName} schedule`}
+                onClick={() => onEdit(schedule)}
+              >
+                <Pencil aria-hidden="true" className="h-4 w-4" />
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="h-9 w-9"
+              aria-label={`Delete ${categoryName} schedule`}
+              onClick={() => onDelete(schedule)}
+            >
+              <Trash2 aria-hidden="true" className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
       )}
     </div>
   );

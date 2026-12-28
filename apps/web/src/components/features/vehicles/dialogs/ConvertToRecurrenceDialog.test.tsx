@@ -199,10 +199,11 @@ describe('ConvertToRecurrenceDialog', () => {
     await waitFor(() =>
       expect(invalidated()).toEqual(
         expect.arrayContaining([
-          ['maintenanceSchedules', 'list'],
-          ['maintenanceSchedules', 'detail', 's1'],
-          ['maintenanceSchedules', 'queue'],
+          // Prefix of the schedule list, detail, and queue keys.
+          ['maintenanceSchedules'],
+          ['vehicles', 'list'],
           ['vehicles', 'detail', 'v1'],
+          ['dashboards'],
         ]),
       ),
     );

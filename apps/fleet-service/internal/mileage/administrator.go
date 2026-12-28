@@ -4,6 +4,8 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+
+	"github.com/jtumidanski/myfleet/packages/shared-go/server"
 )
 
 // Administrator is the write interface for mileage data access.
@@ -14,6 +16,9 @@ type Administrator interface {
 	AppendTx(tx *gorm.DB, m Model) (Model, error)
 	// RetractTx soft-deletes the matching readings and recomputes the odometer within tx.
 	RetractTx(tx *gorm.DB, vehicleID, source, sourceRefID string) error
+	// CurrentTx reads the vehicle odometer within tx. A missing or soft-deleted
+	// vehicle is server.ErrNotFound.
+	CurrentTx(tx *gorm.DB, vehicleID string) (int, error)
 }
 
 type dbAdministrator struct{ db *gorm.DB }
@@ -27,6 +32,19 @@ func (a *dbAdministrator) AppendTx(tx *gorm.DB, m Model) (Model, error) {
 
 func (a *dbAdministrator) RetractTx(tx *gorm.DB, vehicleID, source, sourceRefID string) error {
 	return retractTx(tx, vehicleID, source, sourceRefID)
+}
+
+func (a *dbAdministrator) CurrentTx(tx *gorm.DB, vehicleID string) (int, error) {
+	var row struct{ CurrentMileage int }
+	res := tx.Table("fleet.vehicles").Select("current_mileage").
+		Where("id = ? AND deleted_at IS NULL", vehicleID).Limit(1).Scan(&row)
+	if res.Error != nil {
+		return 0, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return 0, server.ErrNotFound
+	}
+	return row.CurrentMileage, nil
 }
 
 // appendTx inserts the reading and advances the vehicle's current_mileage only

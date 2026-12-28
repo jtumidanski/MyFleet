@@ -117,3 +117,14 @@ func TestTransformInternalDue_oneTimeTokenIsStableAcrossRecomputes(t *testing.T)
 		t.Fatalf("DueCycleToken = %q want %q", got, want)
 	}
 }
+
+func TestTransform_createdAt(t *testing.T) {
+	created := time.Date(2026, 10, 26, 14, 30, 0, 0, time.UTC)
+	got := attrsJSON(t, Model{recurrenceType: "time", createdAt: created})
+	if got["createdAt"] != "2026-10-26T14:30:00Z" {
+		t.Errorf("createdAt = %v want 2026-10-26T14:30:00Z", got["createdAt"])
+	}
+	if _, ok := attrsJSON(t, Model{recurrenceType: "time"})["createdAt"]; ok {
+		t.Error("createdAt must be omitted for a zero time")
+	}
+}

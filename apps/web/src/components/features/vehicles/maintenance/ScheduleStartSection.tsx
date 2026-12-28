@@ -4,6 +4,7 @@ import type { Control } from 'react-hook-form';
 import { formatDateOnly, recordInstantToDateOnly } from '../../../../lib/dateOnly';
 import type {
   RecordLookup,
+  ScheduleFormMode,
   ScheduleFormValues,
   StartOption,
   VisibleFields,
@@ -18,6 +19,7 @@ import { Skeleton } from '../../../ui/skeleton';
 
 interface ScheduleStartSectionProps {
   control: Control<ScheduleFormValues>;
+  mode: ScheduleFormMode;
   categoryId: string;
   lookup: RecordLookup;
   /** The effective choice; undefined while nothing is selected. */
@@ -40,11 +42,14 @@ function describeRecord(record: MaintenanceRecord): string {
   return mileage > 0 ? `${date} at ${formatMileage(mileage)}` : `${date}, odometer not recorded`;
 }
 
-function startChoices(lookup: RecordLookup): StartChoiceItem[] {
+function startChoices(lookup: RecordLookup, mode: ScheduleFormMode): StartChoiceItem[] {
   const choices: StartChoiceItem[] = [
     { value: 'manual', label: 'Enter it myself' },
     { value: 'today', label: 'Not sure, start from today' },
-    { value: 'firstDue', label: 'Set the first due point myself' },
+    {
+      value: 'firstDue',
+      label: mode === 'edit' ? 'Set the next due point' : 'Set the first due point myself',
+    },
   ];
   if (lookup.status !== 'ready' || !lookup.record) return choices;
   return [
@@ -55,8 +60,8 @@ function startChoices(lookup: RecordLookup): StartChoiceItem[] {
 
 interface OdometerFieldProps {
   label: string;
-  value: number | undefined;
-  onChange: (value: number | undefined) => void;
+  value: number | null | undefined;
+  onChange: (value: number | null) => void;
   onBlur: () => void;
   name: string;
   inputRef: React.Ref<HTMLInputElement>;
@@ -78,7 +83,7 @@ function OdometerField({
 }: OdometerFieldProps) {
   const messageId = useId();
   const warningId = useId();
-  const above = value !== undefined && currentMileage !== undefined && value > currentMileage;
+  const above = value != null && currentMileage !== undefined && value > currentMileage;
 
   return (
     <>
@@ -90,7 +95,7 @@ function OdometerField({
           type="number"
           min={0}
           value={value ?? ''}
-          onChange={(e) => onChange(inputNumber(e.target))}
+          onChange={(e) => onChange(inputNumber(e.target) ?? null)}
           onBlur={onBlur}
           name={name}
           ref={inputRef}
@@ -113,6 +118,7 @@ function OdometerField({
 /** "When was this last done?" and the fields of the chosen answer. */
 export function ScheduleStartSection({
   control,
+  mode,
   categoryId,
   lookup,
   option,
@@ -122,7 +128,7 @@ export function ScheduleStartSection({
 }: ScheduleStartSectionProps) {
   const baseId = useId();
   const labelId = `${baseId}-label`;
-  const choices = startChoices(lookup);
+  const choices = startChoices(lookup, mode);
   const { record } = lookup;
 
   return (
@@ -134,7 +140,7 @@ export function ScheduleStartSection({
           <FormItem required>
             {/* htmlFor cannot name a radio group, so it points back here. */}
             <FormLabel id={labelId}>When was this last done?</FormLabel>
-            {lookup.status === 'loading' ? (
+            {lookup.status === 'loading' && option === undefined ? (
               <div className="space-y-2" data-testid="start-options-loading">
                 <Skeleton className="h-4 w-3/4" />
                 <Skeleton className="h-4 w-1/2" />

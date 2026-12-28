@@ -1,21 +1,28 @@
 import { describe, it, expect } from 'vitest';
 import {
   convertToRecurrenceSchema,
+  editScheduleValues,
   evaluateSchedule,
   maintenanceScheduleResolver,
   pruneHidden,
   resolveStartOption,
   scheduleFormSchema,
+  toSchedulePatch,
   visibleFields,
   TRACK_BY_LABEL,
   TRACK_BY_OPTIONS,
   type RecordLookup,
   type ScheduleFormContext,
   type ScheduleFormValues,
+  type ScheduleSubmission,
   type StartOption,
 } from './maintenanceSchedule';
 import type { TrackBy } from '../maintenanceDue';
 import type { MaintenanceRecord } from '../../types/models/maintenanceRecord';
+import type {
+  MaintenanceSchedule,
+  MaintenanceScheduleAttributes,
+} from '../../types/models/maintenanceSchedule';
 
 describe('convertToRecurrenceSchema', () => {
   it('accepts a time recurrence with an interval', () => {
@@ -502,5 +509,202 @@ describe('maintenanceScheduleResolver', () => {
   it('reports errors on visible fields', async () => {
     const result = await resolve({ ...base, intervalMiles: undefined });
     expect(result.errors.intervalMiles?.message).toBe('Enter how many miles between services');
+  });
+});
+
+function schedule(overrides: Partial<MaintenanceScheduleAttributes> = {}): MaintenanceSchedule {
+  return {
+    type: 'maintenanceSchedules',
+    id: 's1',
+    attributes: {
+      vehicleId: 'v1',
+      categoryId: 'c1',
+      recurrenceType: 'hybrid',
+      intervalMonths: 6,
+      intervalMiles: 5000,
+      oneTime: false,
+      lastCompletedDate: '2026-06-01T00:00:00Z',
+      lastCompletedMileage: 60000,
+      status: 'ok',
+      severity: 'informational',
+      active: true,
+      ...overrides,
+    },
+  };
+}
+
+describe('resolveStartOption in edit mode', () => {
+  it.each(
+    (['firstDue', 'manual', 'today'] as const).flatMap((option) =>
+      [loading, failed, ready].map((lookup) => ({ option, status: lookup.status, lookup })),
+    ),
+  )('honors $option while the lookup is $status', ({ option, lookup }) => {
+    expect(resolveStartOption(choose(option), 'c1', lookup, 'edit')).toBe(option);
+  });
+
+  it.each([loading, failed])('cannot use a record while the lookup is $status', (lookup) => {
+    expect(resolveStartOption(choose('record'), 'c1', lookup, 'edit')).toBeUndefined();
+  });
+});
+
+describe('editScheduleValues', () => {
+  it('starts from the current intervals and due point', () => {
+    expect(editScheduleValues(schedule())).toMatchObject({
+      categoryId: 'c1',
+      kind: 'recurring',
+      recurrenceType: 'hybrid',
+      intervalMonths: 6,
+      intervalMiles: 5000,
+      startChoice: { categoryId: 'c1', option: 'firstDue' },
+      dueDate: '2026-12-01',
+      dueMileage: 65000,
+    });
+  });
+
+  it('has no intervals for a one-time schedule', () => {
+    const values = editScheduleValues(
+      schedule({
+        oneTime: true,
+        intervalMonths: undefined,
+        intervalMiles: undefined,
+        dueDate: '2027-03-01T00:00:00Z',
+        dueMileage: 70000,
+      }),
+    );
+    expect(values.kind).toBe('oneTime');
+    expect(values.intervalMonths).toBeUndefined();
+    expect(values.intervalMiles).toBeUndefined();
+  });
+});
+
+describe('toSchedulePatch', () => {
+  const timed = schedule({
+    recurrenceType: 'time',
+    intervalMiles: undefined,
+    lastCompletedDate: '2026-06-01T15:30:00Z',
+    lastCompletedMileage: undefined,
+  });
+  const submitted: ScheduleSubmission = {
+    categoryId: 'c1',
+    recurrenceType: 'time',
+    oneTime: false,
+    intervalMonths: 6,
+    dueDate: '2026-12-01',
+  };
+
+  it('keeps the original instant when the due day is unchanged', () => {
+    expect(toSchedulePatch(submitted, timed)).toEqual({
+      recurrenceType: 'time',
+      intervalMonths: 6,
+      intervalMiles: 0,
+      dueDate: '2026-12-01T15:30:00Z',
+      dueMileage: 0,
+    });
+  });
+
+  it('sends a changed due day as UTC midnight', () => {
+    expect(toSchedulePatch({ ...submitted, dueDate: '2027-01-05' }, timed).dueDate).toBe(
+      '2027-01-05T00:00:00.000Z',
+    );
+  });
+
+  it('clears the time axis when changed to mileage', () => {
+    const patch = toSchedulePatch(
+      {
+        categoryId: 'c1',
+        recurrenceType: 'mileage',
+        oneTime: false,
+        intervalMiles: 5000,
+        dueMileage: 65000,
+      },
+      schedule(),
+    );
+    expect(patch.intervalMonths).toBe(0);
+    expect(patch.dueDate).toBeNull();
+  });
+
+  it('clears the mileage axis when changed to time', () => {
+    const patch = toSchedulePatch(submitted, schedule());
+    expect(patch.intervalMiles).toBe(0);
+    expect(patch.dueMileage).toBe(0);
+  });
+
+  it('sends no intervals for a one-time schedule', () => {
+    const patch = toSchedulePatch(
+      {
+        categoryId: 'c1',
+        recurrenceType: 'hybrid',
+        oneTime: true,
+        dueDate: '2027-03-01',
+        dueMileage: 70000,
+      },
+      schedule({ oneTime: true, dueDate: '2027-03-01T00:00:00Z', dueMileage: 70000 }),
+    );
+    expect(patch).toMatchObject({
+      intervalMonths: 0,
+      intervalMiles: 0,
+      dueDate: '2027-03-01T00:00:00Z',
+      dueMileage: 70000,
+    });
+  });
+});
+
+describe('scheduleFormSchema in edit mode', () => {
+  it('asks for the next due point', () => {
+    const ctx: ScheduleFormContext = { ...context, mode: 'edit' };
+    const values: ScheduleFormValues = { ...base, startChoice: choose('firstDue') };
+    const result = scheduleFormSchema(ctx).safeParse(pruneHidden(values, ctx));
+
+    expect(result.error?.issues.map((i) => [i.path.join('.'), i.message])).toEqual([
+      ['dueDate', 'Enter the next due date'],
+      ['dueMileage', 'Enter the next due odometer'],
+    ]);
+  });
+});
+
+describe('cleared number fields', () => {
+  const cleared: ScheduleFormValues = {
+    ...base,
+    startChoice: choose('firstDue'),
+    intervalMonths: null,
+    intervalMiles: null,
+    dueDate: '2027-04-01',
+    dueMileage: null,
+  };
+
+  it('are asked for as missing, not rejected as the wrong type', async () => {
+    const result = await maintenanceScheduleResolver(context)(cleared, undefined, {
+      fields: {},
+      shouldUseNativeValidation: false,
+    });
+
+    expect(result.errors).toMatchObject({
+      intervalMonths: { message: 'Enter how many months between services' },
+      intervalMiles: { message: 'Enter how many miles between services' },
+      dueMileage: { message: 'Enter the first due odometer' },
+    });
+    expect(evaluateSchedule(cleared, context)).toBeNull();
+  });
+
+  it.each<[string, Partial<ScheduleFormValues>, RecordLookup]>([
+    ['the last-done odometer', { startChoice: choose('manual'), lastDoneMileage: null }, ready],
+    [
+      "a record's odometer",
+      { startChoice: choose('record'), recordMileages: { r1: null } },
+      { status: 'ready', record: recordWithoutMileage() },
+    ],
+  ])('include %s', (_name, overrides, lookup) => {
+    const ctx: ScheduleFormContext = { ...context, lookup };
+    const values: ScheduleFormValues = {
+      ...base,
+      recurrenceType: 'mileage',
+      intervalMiles: 5000,
+      ...overrides,
+    };
+    const result = scheduleFormSchema(ctx).safeParse(pruneHidden(values, ctx));
+
+    expect(result.error?.issues.map((i) => i.message)).toEqual([
+      'Enter the odometer when this was last done',
+    ]);
   });
 });

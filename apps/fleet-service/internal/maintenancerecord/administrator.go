@@ -16,8 +16,9 @@ import (
 // All mutations (insert, update, soft-delete) go here.
 type Administrator interface {
 	// Insert writes the record and, when entry is non-nil, appends it to the
-	// mileage ledger in the same transaction.
-	Insert(m Model, entry *mileage.Model) (Model, error)
+	// mileage ledger in the same transaction. A non-nil then runs last, inside
+	// that transaction; its error rolls the whole insert back.
+	Insert(m Model, entry *mileage.Model, then func(tx *gorm.DB, created Model) error) (Model, error)
 	// Update writes the editable fields and, when entry is non-nil, appends it
 	// to the mileage ledger in the same transaction.
 	Update(m Model, entry *mileage.Model) (Model, error)
@@ -56,7 +57,7 @@ func NewAdministrator(db *gorm.DB, ledger MileageLedger) Administrator {
 	return &dbAdministrator{db: db, ledger: ledger}
 }
 
-func (a *dbAdministrator) Insert(m Model, entry *mileage.Model) (Model, error) {
+func (a *dbAdministrator) Insert(m Model, entry *mileage.Model, then func(tx *gorm.DB, created Model) error) (Model, error) {
 	var out Model
 	err := a.db.Transaction(func(tx *gorm.DB) error {
 		var err error
@@ -69,9 +70,15 @@ func (a *dbAdministrator) Insert(m Model, entry *mileage.Model) (Model, error) {
 				return err
 			}
 		}
+		if then != nil {
+			return then(tx, out)
+		}
 		return nil
 	})
-	return out, err
+	if err != nil {
+		return Model{}, err
+	}
+	return out, nil
 }
 
 func (a *dbAdministrator) InsertTx(tx *gorm.DB, m Model) (Model, error) {

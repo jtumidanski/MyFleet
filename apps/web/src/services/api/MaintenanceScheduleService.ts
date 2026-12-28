@@ -35,8 +35,12 @@ class MaintenanceScheduleService extends BaseService<
   protected readonly basePath = '/api/fleet/maintenance-schedules';
 
   /** GET /api/fleet/vehicles/{vehicleId}/maintenance-schedules */
-  listByVehicle(vehicleId: string) {
-    return this.listAt(`/api/fleet/vehicles/${vehicleId}/maintenance-schedules`);
+  listByVehicle(vehicleId: string, params?: { pageSize?: number }) {
+    const search = new URLSearchParams();
+    if (params?.pageSize != null) search.set('page[size]', String(params.pageSize));
+    const qs = search.toString();
+    const path = `/api/fleet/vehicles/${vehicleId}/maintenance-schedules`;
+    return this.listAt(qs ? `${path}?${qs}` : path);
   }
 
   /** POST /api/fleet/vehicles/{vehicleId}/maintenance-schedules */

@@ -17,15 +17,18 @@ type RecordInserter interface {
 }
 
 // ScheduleAdvancer advances a schedule inside a transaction. Satisfied by the
-// schedule Administrator via its AdvanceTx method.
+// schedule Administrator.
 type ScheduleAdvancer interface {
 	AdvanceTx(tx *gorm.DB, id string, date time.Time, miles int) error
+	AdvanceMatchingTx(tx *gorm.DB, id string, target AdvanceTarget) error
 }
 
 // MileageAppender appends a mileage ledger row inside a transaction, advancing
-// current_mileage per the ledger rule. Satisfied by the mileage Administrator.
+// current_mileage per the ledger rule, and reads that odometer back. Satisfied
+// by the mileage Administrator.
 type MileageAppender interface {
 	AppendTx(tx *gorm.DB, m mileage.Model) (mileage.Model, error)
+	CurrentTx(tx *gorm.DB, vehicleID string) (int, error)
 }
 
 // ActivityRecorder appends an activity event on the supplied tx (design §8.2).
@@ -78,27 +81,66 @@ func (d CompletionDeps) CompleteInTransaction(log logrus.FieldLogger, in Complet
 		if perr != nil {
 			return perr
 		}
-		// Append a maintenance.completed activity event in the SAME tx (§8.2).
-		if d.record != nil {
-			vid := in.VehicleID
-			if err := d.record(tx, in.ActorUserID, "maintenance.completed", in.FleetID, &vid, map[string]any{
-				"schedule_id":           in.ScheduleID,
-				"vehicle_id":            in.VehicleID,
-				"maintenance_record_id": out.MaintenanceRecordID,
-				"category_id":           in.CategoryID,
-			}); err != nil {
-				return err
-			}
-		}
-		// Enqueue the maintenance.completed outbox event in the SAME tx (A8).
-		if d.emit != nil {
-			if err := d.emit(tx, in.FleetID, in.ActorUserID, in.TraceID, in.ScheduleID, in.VehicleID, out.MaintenanceRecordID, in.CategoryID); err != nil {
-				return err
-			}
-		}
-		return nil
+		return d.publishCompleted(tx, in, out.MaintenanceRecordID)
 	})
 	return out, err
+}
+
+var _ maintenancerecord.ScheduleAdvancer = CompletionDeps{}
+
+// AdvanceForRecordTx advances each selected schedule to a record just logged on
+// tx, publishing one completion per schedule. Any refusal is an error, so the
+// caller's transaction rolls the record back with it.
+func (d CompletionDeps) AdvanceForRecordTx(tx *gorm.DB, in maintenancerecord.AdvanceInput) error {
+	// Read after the record's mileage append, so status is judged against the
+	// odometer this record leaves behind.
+	odometer, err := d.Mileage.CurrentTx(tx, in.Record.VehicleID())
+	if err != nil {
+		return err
+	}
+	for _, id := range in.ScheduleIDs {
+		if err := d.Schedule.AdvanceMatchingTx(tx, id, AdvanceTarget{
+			VehicleID:  in.Record.VehicleID(),
+			CategoryID: in.Record.CategoryID(),
+			Point:      ServicePoint{Date: in.ServiceDate, Mileage: in.Record.Mileage()},
+			Odometer:   odometer,
+		}); err != nil {
+			return err
+		}
+		if err := d.publishCompleted(tx, CompletionInput{
+			ScheduleID:    id,
+			VehicleID:     in.Record.VehicleID(),
+			CategoryID:    in.Record.CategoryID(),
+			FleetID:       in.FleetID,
+			ActorUserID:   in.ActorUserID,
+			TraceID:       in.TraceID,
+			Date:          in.ServiceDate,
+			LatestMileage: in.Record.Mileage(),
+		}, in.Record.ID()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// publishCompleted appends the maintenance.completed activity event (§8.2) and
+// enqueues its outbox event (A8), both on the completion's own tx.
+func (d CompletionDeps) publishCompleted(tx *gorm.DB, in CompletionInput, recordID string) error {
+	if d.record != nil {
+		vid := in.VehicleID
+		if err := d.record(tx, in.ActorUserID, "maintenance.completed", in.FleetID, &vid, map[string]any{
+			"schedule_id":           in.ScheduleID,
+			"vehicle_id":            in.VehicleID,
+			"maintenance_record_id": recordID,
+			"category_id":           in.CategoryID,
+		}); err != nil {
+			return err
+		}
+	}
+	if d.emit != nil {
+		return d.emit(tx, in.FleetID, in.ActorUserID, in.TraceID, in.ScheduleID, in.VehicleID, recordID, in.CategoryID)
+	}
+	return nil
 }
 
 // dbCompletion is the transaction-bound Completion. All three steps execute

@@ -185,7 +185,7 @@ func TestCreate_ledgerFailureRollsBackRecord(t *testing.T) {
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	if _, err := a.Insert(m, mileageEntryForCreate(m)); err == nil {
+	if _, err := a.Insert(m, mileageEntryForCreate(m), nil); err == nil {
 		t.Fatal("Insert succeeded, want ledger error")
 	}
 	var n int64

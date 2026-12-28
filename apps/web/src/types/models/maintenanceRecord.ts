@@ -36,6 +36,8 @@ export interface CreateMaintenanceRecordAttributes {
   vendor?: string;
   notes?: string;
   documentMediaIds?: string[];
+  /** Schedules on this vehicle that the new record completes. */
+  completeScheduleIds?: string[];
 }
 
 /** PATCH /api/fleet/maintenance-records/{id} body attributes */

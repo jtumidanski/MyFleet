@@ -42,6 +42,7 @@ type Attributes struct {
 	Status               string `json:"status"`
 	Severity             string `json:"severity"`
 	Active               bool   `json:"active"`
+	CreatedAt            string `json:"createdAt,omitempty"`
 }
 
 // Transform converts a Model to a JSON:API Resource.
@@ -68,6 +69,9 @@ func Transform(m Model) server.Resource {
 	}
 	if !m.DueDate().IsZero() {
 		a.DueDate = m.DueDate().Format(timeFormat)
+	}
+	if !m.CreatedAt().IsZero() {
+		a.CreatedAt = m.CreatedAt().Format(timeFormat)
 	}
 	return server.Resource{Type: "maintenanceSchedules", ID: m.ID(), Attributes: a}
 }

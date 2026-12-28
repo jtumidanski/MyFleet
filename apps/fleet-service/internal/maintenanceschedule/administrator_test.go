@@ -2,6 +2,8 @@ package maintenanceschedule
 
 import (
 	"errors"
+	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,7 +27,7 @@ func seedOneTimeSchedule(t *testing.T, db *gorm.DB, vehicleID string) string {
 	return created.ID()
 }
 
-// AdvanceTx's mutual exclusion does not rest on its in-Go `if !e.Active` check —
+// AdvanceTx's mutual exclusion does not rest on its in-Go `if !m.Active()` check —
 // that check is only a fast path, and under READ COMMITTED two concurrent
 // completions both pass it. The guarantee is that the closing UPDATE re-asserts
 // `active`, so a row deactivated since the SELECT matches zero rows and the
@@ -114,5 +116,137 @@ func TestAdvanceTx_refusesASecondCompletion(t *testing.T) {
 	after := readSchedule(t, db, id)
 	if after.LastCompletedMileage() != 41000 {
 		t.Fatalf("the refused completion must not overwrite the first: %d", after.LastCompletedMileage())
+	}
+}
+
+// seedAdvanceable inserts an active 5000 mi schedule last completed at 60000,
+// so it is due at 65000.
+func seedAdvanceable(t *testing.T, db *gorm.DB) Model {
+	t.Helper()
+	m, err := NewBuilder().SetVehicleID("veh-a").SetCategoryID("cat-a").
+		SetRecurrenceType("mileage").SetIntervalMiles(5000).
+		SetLastCompletedDate(time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)).
+		SetLastCompletedMileage(60000).SetCurrentMileage(60000).Build()
+	if err != nil {
+		t.Fatalf("build: %v", err)
+	}
+	created, err := NewAdministrator(db).Insert(m)
+	if err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+	return created
+}
+
+// readEntity reads the raw row, including a soft-deleted one.
+func readEntity(t *testing.T, db *gorm.DB, id string) Entity {
+	t.Helper()
+	var e Entity
+	if err := db.First(&e, "id = ?", id).Error; err != nil {
+		t.Fatalf("read entity: %v", err)
+	}
+	return e
+}
+
+func advanceTarget() AdvanceTarget {
+	return AdvanceTarget{
+		VehicleID:  "veh-a",
+		CategoryID: "cat-a",
+		Point:      ServicePoint{Date: time.Date(2026, 10, 26, 0, 0, 0, 0, time.UTC), Mileage: 64600},
+		Odometer:   70000,
+	}
+}
+
+func advanceMatching(db *gorm.DB, id string, target AdvanceTarget) error {
+	return db.Transaction(func(tx *gorm.DB) error {
+		return NewAdministrator(db).AdvanceMatchingTx(tx, id, target)
+	})
+}
+
+// Status is judged against the odometer, not the service mileage: at 70000 the
+// new due point of 69600 has already passed.
+func TestAdvanceMatchingTx_advances(t *testing.T) {
+	db := newCompletionDB(t)
+	s := seedAdvanceable(t, db)
+	target := advanceTarget()
+
+	if err := advanceMatching(db, s.ID(), target); err != nil {
+		t.Fatalf("advance: %v", err)
+	}
+
+	after := readSchedule(t, db, s.ID())
+	if !after.LastCompletedDate().Equal(target.Point.Date) || after.LastCompletedMileage() != 64600 {
+		t.Fatalf("last completed = %v / %d", after.LastCompletedDate(), after.LastCompletedMileage())
+	}
+	if after.NextDueMileage() != 69600 {
+		t.Fatalf("next_due_mileage = %d want 69600", after.NextDueMileage())
+	}
+	if after.Status() != "overdue" {
+		t.Fatalf("status = %q want overdue", after.Status())
+	}
+}
+
+func TestAdvanceMatchingTx_refuses(t *testing.T) {
+	setColumn := func(column string, value any) func(*testing.T, *gorm.DB, string) {
+		return func(t *testing.T, db *gorm.DB, id string) {
+			t.Helper()
+			if err := db.Model(&Entity{}).Where("id = ?", id).Update(column, value).Error; err != nil {
+				t.Fatalf("seed %s: %v", column, err)
+			}
+		}
+	}
+	cases := []struct {
+		name   string
+		seed   func(*testing.T, *gorm.DB, string)
+		id     string // overrides the seeded id when set
+		mutate func(*AdvanceTarget)
+	}{
+		{name: "unknown id", id: "nope"},
+		{name: "other vehicle", mutate: func(a *AdvanceTarget) { a.VehicleID = "veh-b" }},
+		{name: "other category", mutate: func(a *AdvanceTarget) { a.CategoryID = "cat-b" }},
+		{name: "inactive", seed: setColumn("active", false)},
+		{name: "soft deleted", seed: setColumn("deleted_at", time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC))},
+		{name: "ineligible point", mutate: func(a *AdvanceTarget) { a.Point.Mileage = 0 }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			db := newCompletionDB(t)
+			s := seedAdvanceable(t, db)
+			if tc.seed != nil {
+				tc.seed(t, db, s.ID())
+			}
+			before := readEntity(t, db, s.ID())
+			id := s.ID()
+			if tc.id != "" {
+				id = tc.id
+			}
+			target := advanceTarget()
+			if tc.mutate != nil {
+				tc.mutate(&target)
+			}
+
+			err := advanceMatching(db, id, target)
+			if !errors.Is(err, server.ErrValidation) {
+				t.Fatalf("want server.ErrValidation, got %v", err)
+			}
+			if after := readEntity(t, db, s.ID()); !reflect.DeepEqual(before, after) {
+				t.Fatalf("a refused advance wrote the row:\nbefore %+v\nafter  %+v", before, after)
+			}
+		})
+	}
+}
+
+// Postgres returns uuids in lowercase whatever case the caller sent.
+func TestAdvanceMatchingTx_ignoresIDCase(t *testing.T) {
+	db := newCompletionDB(t)
+	s := seedAdvanceable(t, db)
+	target := advanceTarget()
+	target.VehicleID = strings.ToUpper(target.VehicleID)
+	target.CategoryID = strings.ToUpper(target.CategoryID)
+
+	if err := advanceMatching(db, s.ID(), target); err != nil {
+		t.Fatalf("advance: %v", err)
+	}
+	if got := readSchedule(t, db, s.ID()).LastCompletedMileage(); got != 64600 {
+		t.Fatalf("last_completed_mileage = %d want 64600", got)
 	}
 }

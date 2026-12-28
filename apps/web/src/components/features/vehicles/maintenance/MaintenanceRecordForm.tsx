@@ -1,4 +1,5 @@
-import { useForm } from 'react-hook-form';
+import { useState } from 'react';
+import { useForm, useWatch } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Loader2 } from 'lucide-react';
 import {
@@ -6,6 +7,12 @@ import {
   type MaintenanceRecordFormInput,
 } from '../../../../lib/schemas/maintenanceRecord';
 import { usePendingAttachments } from '../../../../lib/hooks/usePendingAttachments';
+import { toLocalInputValue } from '../../../../lib/dateOnly';
+import {
+  matchingSchedules,
+  scheduleOffers,
+  type ScheduleSource,
+} from '../../../../lib/scheduleAdvance';
 import { Button } from '../../../ui/button';
 import { Input } from '../../../ui/input';
 import { Textarea } from '../../../ui/textarea';
@@ -13,6 +20,7 @@ import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from '
 import { RequiredLegend } from '../../../ui/required';
 import { CategoryCombobox } from '../CategoryCombobox';
 import { AttachmentPicker } from './AttachmentPicker';
+import { ScheduleUpdateSection } from './ScheduleUpdateSection';
 import type {
   MaintenanceCategory,
   MaintenanceCategoryKind,
@@ -38,9 +46,12 @@ interface MaintenanceRecordFormProps {
    * that field's create-flow default rather than `undefined` itself.
    */
   defaultValues?: Partial<MaintenanceRecordFormInput>;
+  /** The vehicle's schedules to offer for updating. Omitted: no section. */
+  schedules?: ScheduleSource;
   onSubmit: (
     values: MaintenanceRecordFormInput,
     documentMediaIds: string[],
+    completeScheduleIds: string[],
   ) => Promise<void> | void;
   onCancel?: () => void;
   submitting?: boolean;
@@ -63,12 +74,13 @@ export function MaintenanceRecordForm({
   defaultMileage,
   kind,
   defaultValues,
+  schedules,
   onSubmit,
   onCancel,
   submitting,
   existingAttachmentCount = 0,
 }: MaintenanceRecordFormProps) {
-  const now = new Date().toISOString().slice(0, 16); // YYYY-MM-DDTHH:MM for datetime-local
+  const now = toLocalInputValue(new Date());
   const attachments = usePendingAttachments(existingAttachmentCount);
 
   const visibleCategories = categories.filter((c) => c.attributes.kind === kind);
@@ -88,10 +100,37 @@ export function MaintenanceRecordForm({
     },
   });
 
+  // Only what the user set, by schedule ID; the rest follows the defaults.
+  const [choices, setChoices] = useState<Record<string, boolean>>({});
+  const [categoryId, performedAt, mileage] = useWatch({
+    control: form.control,
+    name: ['categoryId', 'performedAt', 'mileage'],
+  });
+
+  const offersFor = (
+    values: Pick<MaintenanceRecordFormInput, 'categoryId' | 'performedAt' | 'mileage'>,
+  ) =>
+    schedules?.status === 'ready'
+      ? scheduleOffers(
+          matchingSchedules(schedules.schedules, values.categoryId),
+          { date: values.performedAt.slice(0, 10), mileage: values.mileage },
+          choices,
+        )
+      : [];
+
+  const selectedScheduleIds = () =>
+    offersFor(form.getValues())
+      .filter((offer) => offer.checked)
+      .map((offer) => offer.schedule.id);
+
+  const awaitingSchedules = schedules?.status === 'loading' && categoryId !== '';
+
   return (
     <Form {...form}>
       <form
-        onSubmit={form.handleSubmit((values) => onSubmit(values, attachments.commit()))}
+        onSubmit={form.handleSubmit((values) =>
+          onSubmit(values, attachments.commit(), selectedScheduleIds()),
+        )}
         className="space-y-4"
       >
         <FormField
@@ -105,7 +144,10 @@ export function MaintenanceRecordForm({
                   categories={visibleCategories}
                   kind={kind}
                   value={field.value}
-                  onChange={field.onChange}
+                  onChange={(value) => {
+                    if (value !== field.value) setChoices({});
+                    field.onChange(value);
+                  }}
                   ariaLabel="Category"
                 />
               </FormControl>
@@ -196,6 +238,18 @@ export function MaintenanceRecordForm({
           />
         </div>
 
+        {schedules && (
+          <ScheduleUpdateSection
+            status={schedules.status}
+            categoryId={categoryId}
+            categoryName={visibleCategories.find((c) => c.id === categoryId)?.attributes.name ?? ''}
+            offers={offersFor({ categoryId, performedAt, mileage })}
+            onChoiceChange={(scheduleId, checked) =>
+              setChoices((current) => ({ ...current, [scheduleId]: checked }))
+            }
+          />
+        )}
+
         <FormField
           control={form.control}
           name="vendor"
@@ -239,7 +293,10 @@ export function MaintenanceRecordForm({
               Cancel
             </Button>
           )}
-          <Button type="submit" disabled={submitting || attachments.isUploading}>
+          <Button
+            type="submit"
+            disabled={submitting || attachments.isUploading || awaitingSchedules}
+          >
             {(submitting || attachments.isUploading) && (
               <Loader2 className="mr-2 h-4 w-4 animate-spin" />
             )}

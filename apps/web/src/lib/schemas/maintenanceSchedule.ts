@@ -7,8 +7,9 @@
  *  - `recurrenceType`: 'time' | 'mileage' | 'hybrid'
  *
  * The form validates in two steps: prune, then validate. `visibleFields` is the
- * only visibility rule; `pruneHidden` clears every field it hides, and
- * `scheduleFormSchema` checks what is left. The form keeps what the user typed,
+ * only visibility rule; `pruneHidden` clears every field it hides and turns a
+ * cleared number (null) into undefined, and `scheduleFormSchema` checks what is
+ * left. The form keeps what the user typed,
  * while a hidden value can neither block submission nor reach the payload.
  *
  * One object with a superRefine rather than a discriminated union: zodResolver
@@ -19,8 +20,10 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { Resolver } from 'react-hook-form';
 import { z } from 'zod';
-import { isValidDateOnly, recordInstantToDateOnly } from '../dateOnly';
+import { apiDateToDateOnly, isValidDateOnly, recordInstantToDateOnly } from '../dateOnly';
 import {
+  currentDueInstant,
+  currentDuePoint,
   dueFromLastDone,
   tracksMileage,
   tracksTime,
@@ -28,6 +31,10 @@ import {
   type TrackBy,
 } from '../maintenanceDue';
 import type { MaintenanceRecord } from '../../types/models/maintenanceRecord';
+import type {
+  MaintenanceSchedule,
+  UpdateMaintenanceScheduleAttributes,
+} from '../../types/models/maintenanceSchedule';
 
 const recurrenceTypes = ['time', 'mileage', 'hybrid'] as const;
 const scheduleKinds = ['recurring', 'oneTime'] as const;
@@ -100,7 +107,18 @@ const scheduleFormFields = z.object({
   dueMileage,
 });
 
-export type ScheduleFormValues = z.infer<typeof scheduleFormFields>;
+type ScheduleFields = z.infer<typeof scheduleFormFields>;
+
+type NumberField = 'intervalMonths' | 'intervalMiles' | 'lastDoneMileage' | 'dueMileage';
+
+/**
+ * What the form holds. A cleared number input is null, not undefined:
+ * react-hook-form reads a stored undefined as "use the default value", which
+ * would bring an edited schedule's old number back when its field remounts.
+ */
+export type ScheduleFormValues = Omit<ScheduleFields, NumberField | 'recordMileages'> & {
+  [Field in NumberField]?: number | null;
+} & { recordMileages?: Record<string, number | null | undefined> };
 
 /** The search for the chosen category's latest maintenance record. */
 export interface RecordLookup {
@@ -108,7 +126,11 @@ export interface RecordLookup {
   record: MaintenanceRecord | null;
 }
 
+export type ScheduleFormMode = 'create' | 'edit';
+
 export interface ScheduleFormContext {
+  /** Absent means 'create'. */
+  mode?: ScheduleFormMode;
   lookup: RecordLookup;
   /** Undefined means unknown; callers convert 0 to undefined. */
   currentMileage?: number;
@@ -138,11 +160,15 @@ export interface ScheduleSubmission {
   dueMileage?: number;
 }
 
-/** Undefined until there is a category and the lookup can support an option. */
+/**
+ * Undefined until there is a category and the lookup can support an option. An
+ * edit already has a due point, so it does not wait for the lookup to show it.
+ */
 export function resolveStartOption(
   choice: ScheduleFormValues['startChoice'],
   categoryId: string,
   lookup: RecordLookup,
+  mode: ScheduleFormMode = 'create',
 ): StartOption | undefined {
   if (!categoryId) return undefined;
 
@@ -153,8 +179,10 @@ export function resolveStartOption(
     }
     return chosen;
   }
-  // A failed lookup still allows the options that do not depend on a record.
-  if (lookup.status === 'error' && chosen !== 'record') return chosen;
+  // A failed lookup still allows the options that do not depend on a record, as
+  // does a pending one when editing.
+  const pendingEdit = mode === 'edit' && lookup.status === 'loading';
+  if ((lookup.status === 'error' || pendingEdit) && chosen !== 'record') return chosen;
   return undefined;
 }
 
@@ -163,7 +191,7 @@ export function visibleFields(values: ScheduleFormValues, ctx: ScheduleFormConte
   const mileage = tracksMileage(values.recurrenceType);
   const recurring = values.kind === 'recurring';
   const option = recurring
-    ? resolveStartOption(values.startChoice, values.categoryId, ctx.lookup)
+    ? resolveStartOption(values.startChoice, values.categoryId, ctx.lookup, ctx.mode)
     : undefined;
   const entersDuePoint = !recurring || option === 'firstDue';
   const { record } = ctx.lookup;
@@ -181,11 +209,11 @@ export function visibleFields(values: ScheduleFormValues, ctx: ScheduleFormConte
   };
 }
 
-/** A copy of `values` with every hidden field cleared. */
-export function pruneHidden(
-  values: ScheduleFormValues,
-  ctx: ScheduleFormContext,
-): ScheduleFormValues {
+/**
+ * A copy of `values` with every hidden field cleared and every cleared number
+ * made undefined, which is what the schema, preview, and submission read.
+ */
+export function pruneHidden(values: ScheduleFormValues, ctx: ScheduleFormContext): ScheduleFields {
   const visible = visibleFields(values, ctx);
   const recordId = ctx.lookup.record?.id;
 
@@ -193,17 +221,17 @@ export function pruneHidden(
     categoryId: values.categoryId,
     kind: values.kind,
     recurrenceType: values.recurrenceType,
-    intervalMonths: visible.intervalMonths ? values.intervalMonths : undefined,
-    intervalMiles: visible.intervalMiles ? values.intervalMiles : undefined,
+    intervalMonths: visible.intervalMonths ? (values.intervalMonths ?? undefined) : undefined,
+    intervalMiles: visible.intervalMiles ? (values.intervalMiles ?? undefined) : undefined,
     startChoice: visible.start ? values.startChoice : undefined,
     lastDoneDate: visible.lastDoneDate ? values.lastDoneDate : undefined,
-    lastDoneMileage: visible.lastDoneMileage ? values.lastDoneMileage : undefined,
+    lastDoneMileage: visible.lastDoneMileage ? (values.lastDoneMileage ?? undefined) : undefined,
     recordMileages:
       visible.recordMileages && recordId !== undefined
-        ? { [recordId]: values.recordMileages?.[recordId] }
+        ? { [recordId]: values.recordMileages?.[recordId] ?? undefined }
         : undefined,
     dueDate: visible.dueDate ? values.dueDate : undefined,
-    dueMileage: visible.dueMileage ? values.dueMileage : undefined,
+    dueMileage: visible.dueMileage ? (values.dueMileage ?? undefined) : undefined,
   };
 }
 
@@ -211,7 +239,7 @@ export function pruneHidden(
 export function scheduleFormSchema(ctx: ScheduleFormContext) {
   return scheduleFormFields.superRefine((data, refinement) => {
     const visible = visibleFields(data, ctx);
-    const addIssue = (field: keyof ScheduleFormValues, message: string) =>
+    const addIssue = (field: keyof ScheduleFields, message: string) =>
       refinement.addIssue({ code: 'custom', path: [field], message });
 
     if (visible.intervalMonths && data.intervalMonths === undefined) {
@@ -222,7 +250,7 @@ export function scheduleFormSchema(ctx: ScheduleFormContext) {
     }
 
     if (visible.start) {
-      const option = resolveStartOption(data.startChoice, data.categoryId, ctx.lookup);
+      const option = resolveStartOption(data.startChoice, data.categoryId, ctx.lookup, ctx.mode);
       if (option === undefined) {
         addIssue('startChoice', 'Choose when this was last done');
       } else if (
@@ -263,15 +291,19 @@ export function scheduleFormSchema(ctx: ScheduleFormContext) {
     }
 
     const oneTime = data.kind === 'oneTime';
+    const ordinal = ctx.mode === 'edit' ? 'next' : 'first';
     if (visible.dueDate) {
       if (!data.dueDate) {
-        addIssue('dueDate', oneTime ? 'Enter the due date' : 'Enter the first due date');
+        addIssue('dueDate', oneTime ? 'Enter the due date' : `Enter the ${ordinal} due date`);
       } else if (!isValidDateOnly(data.dueDate)) {
         addIssue('dueDate', INVALID_DATE);
       }
     }
     if (visible.dueMileage && data.dueMileage === undefined) {
-      addIssue('dueMileage', oneTime ? 'Enter the due odometer' : 'Enter the first due odometer');
+      addIssue(
+        'dueMileage',
+        oneTime ? 'Enter the due odometer' : `Enter the ${ordinal} due odometer`,
+      );
     }
   });
 }
@@ -279,7 +311,8 @@ export function scheduleFormSchema(ctx: ScheduleFormContext) {
 export function maintenanceScheduleResolver(
   ctx: ScheduleFormContext,
 ): Resolver<ScheduleFormValues> {
-  const validate: Resolver<ScheduleFormValues> = zodResolver(scheduleFormSchema(ctx));
+  // Typed by the form's values: the schema only ever receives them pruned.
+  const validate = zodResolver(scheduleFormSchema(ctx)) as Resolver<ScheduleFormValues>;
   return (values, context, options) => validate(pruneHidden(values, ctx), context, options);
 }
 
@@ -300,7 +333,7 @@ export function evaluateSchedule(
     intervalMiles: data.intervalMiles,
   };
 
-  const option = resolveStartOption(data.startChoice, data.categoryId, ctx.lookup);
+  const option = resolveStartOption(data.startChoice, data.categoryId, ctx.lookup, ctx.mode);
   if (submission.oneTime || option === 'firstDue') {
     return { ...submission, dueDate: data.dueDate, dueMileage: data.dueMileage };
   }
@@ -316,7 +349,7 @@ export function evaluateSchedule(
 /** When and at what odometer the service was last done, according to `option`. */
 function lastDone(
   option: StartOption | undefined,
-  values: ScheduleFormValues,
+  values: ScheduleFields,
   ctx: ScheduleFormContext,
 ): DuePoint {
   const { record } = ctx.lookup;
@@ -334,6 +367,54 @@ function lastDone(
     return { date: ctx.today, mileage: ctx.currentMileage };
   }
   return {};
+}
+
+/** The form's starting values for an existing schedule. */
+export function editScheduleValues(schedule: MaintenanceSchedule): ScheduleFormValues {
+  const { categoryId, recurrenceType, oneTime, intervalMonths, intervalMiles } =
+    schedule.attributes;
+  const due = currentDuePoint(schedule);
+
+  return {
+    categoryId,
+    kind: oneTime ? 'oneTime' : 'recurring',
+    recurrenceType: recurrenceType as TrackBy,
+    intervalMonths: oneTime ? undefined : intervalMonths || undefined,
+    intervalMiles: oneTime ? undefined : intervalMiles || undefined,
+    startChoice: { categoryId, option: 'firstDue' },
+    lastDoneDate: undefined,
+    lastDoneMileage: undefined,
+    recordMileages: {},
+    dueDate: due.date,
+    dueMileage: due.mileage,
+  };
+}
+
+/**
+ * One PATCH for an edited schedule, clearing whatever it no longer tracks. An
+ * unchanged due day keeps its original instant: rewriting the time of day would
+ * move the due point and change the notification dedupe token.
+ */
+export function toSchedulePatch(
+  submission: ScheduleSubmission,
+  schedule: MaintenanceSchedule,
+): UpdateMaintenanceScheduleAttributes {
+  const { recurrenceType, intervalMonths, intervalMiles, dueDate, dueMileage } = submission;
+  const instant = currentDueInstant(schedule);
+  const unchanged = instant !== undefined && apiDateToDateOnly(instant) === dueDate;
+
+  let patchDate: string | null = null;
+  if (dueDate !== undefined) {
+    patchDate = unchanged ? instant : new Date(dueDate).toISOString();
+  }
+
+  return {
+    recurrenceType,
+    intervalMonths: intervalMonths ?? 0,
+    intervalMiles: intervalMiles ?? 0,
+    dueDate: patchDate,
+    dueMileage: dueMileage ?? 0,
+  };
 }
 
 /**

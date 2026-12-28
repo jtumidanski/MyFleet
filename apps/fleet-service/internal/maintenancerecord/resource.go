@@ -14,6 +14,7 @@ import (
 
 	"github.com/jtumidanski/myfleet/packages/shared-go/auth"
 	"github.com/jtumidanski/myfleet/packages/shared-go/server"
+	"github.com/jtumidanski/myfleet/packages/shared-go/telemetry"
 
 	"github.com/jtumidanski/myfleet/apps/fleet-service/internal/authz"
 	"github.com/jtumidanski/myfleet/apps/fleet-service/internal/maintenancecategory"
@@ -59,7 +60,8 @@ func intersectCategory(kindIDs []string, id string) []string {
 // vehicleAccessor resolves the owning vehicle's fleetID for authz;
 // categoryAccessor backs the list's ?kind= filter, which ?categoryId= narrows
 // further; docs validates attachment
-// ownership on create and on attach, and may be nil.
+// ownership on create and on attach, and may be nil. advancer advances the
+// schedules a create request names in completeScheduleIds.
 func InitializeRoutes(
 	log logrus.FieldLogger,
 	db *gorm.DB,
@@ -67,6 +69,7 @@ func InitializeRoutes(
 	categoryAccessor CategoryAccessor,
 	docs DocumentValidator,
 	ledger MileageLedger,
+	advancer ScheduleAdvancer,
 ) func(chi.Router) {
 	proc := NewProcessor(log, NewProvider(db), NewAdministrator(db, ledger))
 	return func(r chi.Router) {
@@ -141,14 +144,15 @@ func InitializeRoutes(
 
 		// POST /vehicles/{id}/maintenance-records — log a maintenance record.
 		r.Post("/vehicles/{id}/maintenance-records", server.RegisterInputHandler(func(w http.ResponseWriter, req *http.Request, attrs struct {
-			CategoryID       string   `json:"categoryId"`
-			Description      string   `json:"description"`
-			PerformedAt      string   `json:"performedAt"`
-			Mileage          int      `json:"mileage"`
-			Cost             float64  `json:"cost"`
-			Vendor           string   `json:"vendor"`
-			Notes            string   `json:"notes"`
-			DocumentMediaIDs []string `json:"documentMediaIds"`
+			CategoryID          string   `json:"categoryId"`
+			Description         string   `json:"description"`
+			PerformedAt         string   `json:"performedAt"`
+			Mileage             int      `json:"mileage"`
+			Cost                float64  `json:"cost"`
+			Vendor              string   `json:"vendor"`
+			Notes               string   `json:"notes"`
+			DocumentMediaIDs    []string `json:"documentMediaIds"`
+			CompleteScheduleIDs []string `json:"completeScheduleIds"`
 		},
 		) {
 			identity := auth.IdentityFromContext(req.Context())
@@ -164,6 +168,12 @@ func InitializeRoutes(
 				return
 			}
 			if err := authz.RequireWrite(identity); err != nil {
+				server.WriteError(w, err)
+				return
+			}
+
+			scheduleIDs, err := parseScheduleIDs(attrs.CompleteScheduleIDs)
+			if err != nil {
 				server.WriteError(w, err)
 				return
 			}
@@ -184,6 +194,11 @@ func InitializeRoutes(
 				server.WriteError(w, server.ErrValidation)
 				return
 			}
+			// The service day is the calendar day in the caller's own offset,
+			// so take it before converting to UTC.
+			year, month, day := performedAt.Date()
+			serviceDate := time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
+			performedAt = performedAt.UTC()
 
 			// Enforce the per-record cap before the cross-service call, not
 			// just at Build() below. Otherwise an oversized ID list builds a
@@ -226,7 +241,18 @@ func InitializeRoutes(
 				server.WriteError(w, err)
 				return
 			}
-			created, err := proc.Create(m)
+			var created Model
+			if len(scheduleIDs) == 0 {
+				created, err = proc.Create(m)
+			} else {
+				created, err = proc.CreateAndAdvance(m, advancer, AdvanceInput{
+					ServiceDate: serviceDate,
+					ScheduleIDs: scheduleIDs,
+					FleetID:     v.FleetID(),
+					ActorUserID: identity.UserID,
+					TraceID:     telemetry.CorrelationIDFromContext(req.Context()),
+				})
+			}
 			if err != nil {
 				log.WithError(err).Error("create maintenance record")
 				server.WriteError(w, err)

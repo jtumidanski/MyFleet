@@ -87,20 +87,21 @@ func (pr *Processor) Create(m Model) (Model, error) {
 // recompute contradicts, and reports a mileage schedule as "ok" no matter how
 // far past its due point the vehicle already is.
 func (pr *Processor) Update(id string, currentMileage int, apply func(Model) Model) (Model, error) {
-	m, err := pr.GetByID(id)
-	if err != nil {
-		return Model{}, err
+	updated, err := pr.a.UpdateLocked(id, func(m Model) (Model, error) {
+		updated := apply(m)
+		if err := validate(updated); err != nil {
+			return Model{}, err
+		}
+		// Recompute next-due + status from the (possibly changed) recurrence params.
+		nd, nm := NextDue(updated.AsSchedule())
+		updated = updated.WithNextDue(nd, nm)
+		state := DueState(updated.AsSchedule(), time.Now().UTC(), currentMileage, DefaultThresholds)
+		return updated.WithStatus(state, Severity(state)), nil
+	})
+	if errors.Is(err, ErrNotFound) {
+		return Model{}, server.ErrNotFound
 	}
-	updated := apply(m)
-	if err := validate(updated); err != nil {
-		return Model{}, err
-	}
-	// Recompute next-due + status from the (possibly changed) recurrence params.
-	nd, nm := NextDue(updated.AsSchedule())
-	updated = updated.WithNextDue(nd, nm)
-	state := DueState(updated.AsSchedule(), time.Now().UTC(), currentMileage, DefaultThresholds)
-	updated = updated.WithStatus(state, Severity(state))
-	return pr.a.Update(updated)
+	return updated, err
 }
 
 // Delete removes a schedule.

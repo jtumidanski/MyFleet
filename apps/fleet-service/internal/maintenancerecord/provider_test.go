@@ -90,7 +90,7 @@ func insertRecord(t *testing.T, a Administrator, vehicleID, categoryID string, d
 	if err != nil {
 		t.Fatalf("build: %v", err)
 	}
-	created, err := a.Insert(m, nil)
+	created, err := a.Insert(m, nil, nil)
 	if err != nil {
 		t.Fatalf("insert: %v", err)
 	}

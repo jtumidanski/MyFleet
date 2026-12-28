@@ -26,6 +26,8 @@ export interface MaintenanceScheduleAttributes {
   /** 'urgent' | 'recommended' | 'informational' */
   severity: string;
   active: boolean;
+  /** RFC3339 */
+  createdAt?: string;
 }
 
 export type MaintenanceSchedule = JsonApiResource<MaintenanceScheduleAttributes>;

@@ -1,10 +1,12 @@
-import { describe, it, expect, vi, beforeAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MaintenanceRecordForm } from './MaintenanceRecordForm';
 import { mediaService } from '../../../../services/api/MediaService';
 import type { MaintenanceCategory } from '../../../../types/models/maintenanceCategory';
+import type { MaintenanceSchedule } from '../../../../types/models/maintenanceSchedule';
+import type { ScheduleSource } from '../../../../lib/scheduleAdvance';
 import { expectNoCall } from '../../../../test/expectNoCall';
 
 // Mocked the same way usePendingAttachments.test.ts does, so the third test can
@@ -147,5 +149,166 @@ describe('MaintenanceRecordForm', () => {
     );
 
     expect(screen.getByText('Required')).toBeInTheDocument();
+  });
+});
+
+describe('MaintenanceRecordForm schedules', () => {
+  const linkable: MaintenanceCategory[] = [
+    ...categories,
+    {
+      id: 'c3',
+      type: 'maintenanceCategories',
+      attributes: { name: 'Tire Rotation', systemDefined: true, kind: 'maintenance' },
+    },
+  ];
+  const oilChange: MaintenanceSchedule = {
+    id: 's1',
+    type: 'maintenanceSchedules',
+    attributes: {
+      vehicleId: 'v1',
+      categoryId: 'c1',
+      recurrenceType: 'mileage',
+      intervalMiles: 5000,
+      oneTime: false,
+      status: 'ok',
+      severity: 'informational',
+      active: true,
+    },
+  };
+  const ready: ScheduleSource = { status: 'ready', schedules: [oilChange] };
+  const checkboxName = 'Update your Oil Change schedule';
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllEnvs();
+  });
+
+  function setup(schedules?: ScheduleSource) {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    renderForm(
+      <MaintenanceRecordForm
+        categories={linkable}
+        kind="maintenance"
+        defaultMileage={63538}
+        schedules={schedules}
+        onSubmit={onSubmit}
+      />,
+    );
+    return { user, onSubmit };
+  }
+
+  async function chooseCategory(user: ReturnType<typeof userEvent.setup>, name: string) {
+    await user.click(screen.getByRole('combobox', { name: /category/i }));
+    const listbox = await screen.findByRole('listbox');
+    await user.click(await within(listbox).findByText(name));
+  }
+
+  const checkbox = () => screen.getByRole('checkbox', { name: checkboxName });
+  const submitButton = () => screen.getByRole('button', { name: /log record/i });
+  const mileageInput = () => screen.getByRole('spinbutton', { name: 'Mileage (miles)' });
+
+  it('offers a matching schedule, checked, and submits its ID', async () => {
+    const { user, onSubmit } = setup(ready);
+    await chooseCategory(user, 'Oil Change');
+
+    expect(screen.getByRole('group', { name: 'Schedules' })).toBeInTheDocument();
+    expect(checkbox()).toBeChecked();
+    expect(checkbox()).toHaveAccessibleDescription(/Every 5,000 miles\./);
+    expect(checkbox()).toHaveAccessibleDescription(/Next due at 68,538 mi/);
+
+    await user.click(submitButton());
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0]?.[2]).toEqual(['s1']);
+  });
+
+  it('follows the mileage as it is edited', async () => {
+    const { user } = setup(ready);
+    await chooseCategory(user, 'Oil Change');
+
+    await user.clear(mileageInput());
+    expect(checkbox()).toBeDisabled();
+    expect(checkbox()).not.toBeChecked();
+    expect(screen.getByText('Enter the mileage to update this schedule.')).toBeInTheDocument();
+
+    await user.type(mileageInput(), '64000');
+    expect(checkbox()).toBeEnabled();
+    expect(checkbox()).toBeChecked();
+  });
+
+  it('keeps a choice the user made when the mileage changes', async () => {
+    const { user, onSubmit } = setup(ready);
+    await chooseCategory(user, 'Oil Change');
+
+    await user.click(checkbox());
+    await user.clear(mileageInput());
+    await user.type(mileageInput(), '64000');
+    expect(checkbox()).not.toBeChecked();
+
+    await user.click(submitButton());
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0]?.[2]).toEqual([]);
+  });
+
+  it('restores the default after the category changes away and back', async () => {
+    const { user } = setup(ready);
+    await chooseCategory(user, 'Oil Change');
+    await user.click(checkbox());
+
+    await chooseCategory(user, 'Tire Rotation');
+    expect(screen.queryByRole('group', { name: 'Schedules' })).not.toBeInTheDocument();
+
+    await chooseCategory(user, 'Oil Change');
+    expect(checkbox()).toBeChecked();
+  });
+
+  it('keeps a choice when the same category is picked again', async () => {
+    const { user, onSubmit } = setup(ready);
+    await chooseCategory(user, 'Oil Change');
+    await user.click(checkbox());
+
+    await chooseCategory(user, 'Oil Change');
+    expect(checkbox()).not.toBeChecked();
+
+    await user.click(submitButton());
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0]?.[2]).toEqual([]);
+  });
+
+  it('has no schedule group without a schedules prop', async () => {
+    const { user } = setup();
+    await chooseCategory(user, 'Oil Change');
+
+    expect(screen.queryByRole('group', { name: 'Schedules' })).not.toBeInTheDocument();
+  });
+
+  it('holds submit while schedules load for a chosen category', async () => {
+    const { user } = setup({ status: 'loading' });
+    expect(submitButton()).toBeEnabled();
+    expect(screen.queryByText('Checking schedules\u2026')).not.toBeInTheDocument();
+
+    await chooseCategory(user, 'Oil Change');
+
+    expect(screen.getByText('Checking schedules\u2026')).toBeInTheDocument();
+    expect(submitButton()).toBeDisabled();
+  });
+
+  it('allows submit when schedules could not be loaded', async () => {
+    const { user } = setup({ status: 'unavailable' });
+    await chooseCategory(user, 'Oil Change');
+
+    expect(
+      screen.getByText("We couldn't load this vehicle's schedules, so they won't be updated."),
+    ).toBeInTheDocument();
+    expect(submitButton()).toBeEnabled();
+  });
+
+  it('defaults Date Performed to the local time', () => {
+    vi.stubEnv('TZ', 'America/New_York');
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-27T01:00:00Z'));
+    setup();
+
+    expect(document.querySelector('input[type="datetime-local"]')).toHaveValue('2026-10-26T21:00');
   });
 });

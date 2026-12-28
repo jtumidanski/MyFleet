@@ -4,6 +4,7 @@ import { Loader2 } from 'lucide-react';
 import { todayDateOnly } from '../../../../lib/dateOnly';
 import { useLatestMaintenanceRecord } from '../../../../lib/hooks/api/maintenance';
 import {
+  editScheduleValues,
   evaluateSchedule,
   maintenanceScheduleResolver,
   resolveStartOption,
@@ -25,6 +26,7 @@ import { CategoryCombobox } from '../CategoryCombobox';
 import { DuePointPreview } from './DuePointPreview';
 import { ScheduleStartSection } from './ScheduleStartSection';
 import type { MaintenanceCategory } from '../../../../types/models/maintenanceCategory';
+import type { MaintenanceSchedule } from '../../../../types/models/maintenanceSchedule';
 
 interface MaintenanceScheduleFormProps {
   /** Whose records say when a service was last done. */
@@ -35,6 +37,8 @@ interface MaintenanceScheduleFormProps {
   submitting?: boolean;
   /** The vehicle's stored odometer, which the server judges status against. */
   currentMileage?: number;
+  /** The schedule being changed; absent when creating one. */
+  editing?: { schedule: MaintenanceSchedule; categoryName: string };
 }
 
 /** Fields whose errors stop applying when the category, kind, axis, or option changes. */
@@ -55,6 +59,9 @@ const START_FIELDS = [
  * last done (ScheduleStartSection), from which the first due point is derived. A
  * one-time schedule asks for the due point itself.
  *
+ * Editing shows the category and kind as text, since neither can change, and
+ * opens on the current due point.
+ *
  * Form state holds only what the user entered. What is shown, validated, and
  * submitted is derived from it on each render by `visibleFields` and
  * `evaluateSchedule`, so hidden values are kept but never submitted.
@@ -66,7 +73,10 @@ export function MaintenanceScheduleForm({
   onCancel,
   submitting,
   currentMileage,
+  editing,
 }: MaintenanceScheduleFormProps) {
+  const mode = editing ? 'edit' : 'create';
+
   // Validation context only, never form values. The record lookup depends on the
   // watched category, so the context does not exist yet when useForm is called.
   const contextRef = useRef<ScheduleFormContext>({
@@ -77,19 +87,21 @@ export function MaintenanceScheduleForm({
   const form = useForm<ScheduleFormValues>({
     resolver: (values, context, options) =>
       maintenanceScheduleResolver(contextRef.current)(values, context, options),
-    defaultValues: {
-      categoryId: '',
-      kind: 'recurring',
-      recurrenceType: 'time',
-      intervalMonths: undefined,
-      intervalMiles: undefined,
-      startChoice: undefined,
-      lastDoneDate: undefined,
-      lastDoneMileage: undefined,
-      recordMileages: {},
-      dueDate: undefined,
-      dueMileage: undefined,
-    },
+    defaultValues: editing
+      ? editScheduleValues(editing.schedule)
+      : {
+          categoryId: '',
+          kind: 'recurring',
+          recurrenceType: 'time',
+          intervalMonths: undefined,
+          intervalMiles: undefined,
+          startChoice: undefined,
+          lastDoneDate: undefined,
+          lastDoneMileage: undefined,
+          recordMileages: {},
+          dueDate: undefined,
+          dueMileage: undefined,
+        },
   });
 
   // The default values cover every key, so the watched object is complete.
@@ -115,6 +127,7 @@ export function MaintenanceScheduleForm({
 
   const odometer = currentMileage || undefined;
   const buildContext = (now: Date): ScheduleFormContext => ({
+    mode,
     lookup,
     currentMileage: odometer,
     today: todayDateOnly(now),
@@ -124,6 +137,10 @@ export function MaintenanceScheduleForm({
   const ctx = buildContext(now);
   const visible = visibleFields(values, ctx);
   const evaluated = evaluateSchedule(values, ctx);
+  const option = resolveStartOption(values.startChoice, values.categoryId, lookup, mode);
+  const ordinal = mode === 'edit' ? 'Next' : 'First';
+  // An edit with an option already in effect has nothing to wait for.
+  const awaitingLookup = lookup.status === 'loading' && (mode === 'create' || option === undefined);
 
   useEffect(() => {
     contextRef.current = ctx;
@@ -149,56 +166,71 @@ export function MaintenanceScheduleForm({
   return (
     <Form {...form}>
       <form onSubmit={form.handleSubmit(submit)} className="space-y-4">
-        <FormField
-          control={form.control}
-          name="categoryId"
-          render={({ field }) => (
-            <FormItem required>
-              <FormLabel>Category</FormLabel>
-              <FormControl>
-                <CategoryCombobox
-                  categories={categories}
-                  kind="maintenance"
-                  value={field.value}
-                  onChange={(categoryId) => {
-                    field.onChange(categoryId);
-                    clearStartErrors();
-                  }}
-                  ariaLabel="Category"
-                />
-              </FormControl>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
+        {editing ? (
+          <dl className="space-y-2 text-sm">
+            <div>
+              <dt className="font-medium">Category</dt>
+              <dd className="text-muted-foreground">{editing.categoryName}</dd>
+            </div>
+            <div>
+              <dt className="font-medium">Does this repeat?</dt>
+              <dd className="text-muted-foreground">{recurring ? 'Repeats' : 'One time'}</dd>
+            </div>
+          </dl>
+        ) : (
+          <>
+            <FormField
+              control={form.control}
+              name="categoryId"
+              render={({ field }) => (
+                <FormItem required>
+                  <FormLabel>Category</FormLabel>
+                  <FormControl>
+                    <CategoryCombobox
+                      categories={categories}
+                      kind="maintenance"
+                      value={field.value}
+                      onChange={(categoryId) => {
+                        field.onChange(categoryId);
+                        clearStartErrors();
+                      }}
+                      ariaLabel="Category"
+                    />
+                  </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
 
-        <FormField
-          control={form.control}
-          name="kind"
-          render={({ field }) => (
-            <FormItem required>
-              <FormLabel>Does this repeat?</FormLabel>
-              <Select
-                value={field.value}
-                onValueChange={(kind) => {
-                  field.onChange(kind);
-                  clearStartErrors();
-                }}
-              >
-                <FormControl>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                </FormControl>
-                <SelectContent>
-                  <SelectItem value="recurring">Repeats</SelectItem>
-                  <SelectItem value="oneTime">One time</SelectItem>
-                </SelectContent>
-              </Select>
-              <FormMessage />
-            </FormItem>
-          )}
-        />
+            <FormField
+              control={form.control}
+              name="kind"
+              render={({ field }) => (
+                <FormItem required>
+                  <FormLabel>Does this repeat?</FormLabel>
+                  <Select
+                    value={field.value}
+                    onValueChange={(kind) => {
+                      field.onChange(kind);
+                      clearStartErrors();
+                    }}
+                  >
+                    <FormControl>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      <SelectItem value="recurring">Repeats</SelectItem>
+                      <SelectItem value="oneTime">One time</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+          </>
+        )}
 
         <FormField
           control={form.control}
@@ -243,7 +275,7 @@ export function MaintenanceScheduleForm({
                     type="number"
                     min={1}
                     value={field.value ?? ''}
-                    onChange={(e) => field.onChange(inputNumber(e.target))}
+                    onChange={(e) => field.onChange(inputNumber(e.target) ?? null)}
                     onBlur={field.onBlur}
                     name={field.name}
                     ref={field.ref}
@@ -267,7 +299,7 @@ export function MaintenanceScheduleForm({
                     type="number"
                     min={1}
                     value={field.value ?? ''}
-                    onChange={(e) => field.onChange(inputNumber(e.target))}
+                    onChange={(e) => field.onChange(inputNumber(e.target) ?? null)}
                     onBlur={field.onBlur}
                     name={field.name}
                     ref={field.ref}
@@ -284,7 +316,8 @@ export function MaintenanceScheduleForm({
             control={form.control}
             categoryId={values.categoryId}
             lookup={lookup}
-            option={resolveStartOption(values.startChoice, values.categoryId, lookup)}
+            mode={mode}
+            option={option}
             visible={visible}
             currentMileage={odometer}
             onOptionChange={clearStartErrors}
@@ -297,7 +330,7 @@ export function MaintenanceScheduleForm({
             name="dueDate"
             render={({ field }) => (
               <FormItem required={visible.dueDate}>
-                <FormLabel>{recurring ? 'First due date' : 'Due date'}</FormLabel>
+                <FormLabel>{recurring ? `${ordinal} due date` : 'Due date'}</FormLabel>
                 <FormControl>
                   <Input
                     type="date"
@@ -321,14 +354,14 @@ export function MaintenanceScheduleForm({
             render={({ field }) => (
               <FormItem required={visible.dueMileage}>
                 <FormLabel>
-                  {recurring ? 'First due odometer (miles)' : 'Due odometer (miles)'}
+                  {recurring ? `${ordinal} due odometer (miles)` : 'Due odometer (miles)'}
                 </FormLabel>
                 <FormControl>
                   <Input
                     type="number"
                     min={1}
                     value={field.value ?? ''}
-                    onChange={(e) => field.onChange(inputNumber(e.target))}
+                    onChange={(e) => field.onChange(inputNumber(e.target) ?? null)}
                     onBlur={field.onBlur}
                     name={field.name}
                     ref={field.ref}
@@ -355,7 +388,7 @@ export function MaintenanceScheduleForm({
               Cancel
             </Button>
           )}
-          <Button type="submit" disabled={submitting || lookup.status === 'loading'}>
+          <Button type="submit" disabled={submitting || awaitingLookup}>
             {submitting && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             Save Schedule
           </Button>
