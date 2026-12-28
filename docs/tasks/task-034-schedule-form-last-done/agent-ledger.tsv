@@ -24,3 +24,6 @@ ts	kind	unit	agent_type	model	turns	tool_calls	tool_result_bytes	return_bytes	st
 2026-12-28T16:48:49Z	agent	Task 7	task-implementer	sonnet	-	-	-	-	DONE	2afd397	-	-	-	-
 2026-12-28T16:50:13Z	agent	Task 7	task-verifier	haiku	-	-	-	-	PASS	2afd397	-	-	-	-
 2026-12-28T16:50:49Z	agent	Task 7	task-reviewer	sonnet	-	-	-	-	DONE	-	APPROVED	no	docs/tasks/task-034-schedule-form-last-done/reviews/task-7.md	-
+2026-12-28T16:53:57Z	agent	Whole branch	backend-guidelines-reviewer	sonnet	-	-	-	-	DONE	-	APPROVED_WITH_FINDINGS	yes	docs/tasks/task-034-schedule-form-last-done/audit.md	-
+2026-12-28T16:53:57Z	agent	Whole branch	plan-adherence-reviewer	sonnet	-	-	-	-	DONE	-	APPROVED_WITH_FINDINGS	yes	docs/tasks/task-034-schedule-form-last-done/audit.md	-
+2026-12-28T16:54:45Z	agent	Whole branch	frontend-guidelines-reviewer	sonnet	-	-	-	-	DONE	-	CHANGES_REQUIRED	yes	docs/tasks/task-034-schedule-form-last-done/audit.md	-
