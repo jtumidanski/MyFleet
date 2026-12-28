@@ -1,6 +1,7 @@
 import { useId } from 'react';
 import { Checkbox } from '../../../ui/checkbox';
 import type { ScheduleOffer, ScheduleSource } from '../../../../lib/scheduleAdvance';
+import { cn } from '../../../../lib/utils';
 
 interface ScheduleUpdateSectionProps {
   status: ScheduleSource['status'];
@@ -54,7 +55,10 @@ export function ScheduleUpdateSection({
                   aria-describedby={`${recurrenceId} ${detailId}`}
                 />
                 <div className="space-y-1 text-sm">
-                  <label htmlFor={inputId} className="font-medium">
+                  <label
+                    htmlFor={inputId}
+                    className={cn('font-medium', !disabled && 'cursor-pointer')}
+                  >
                     Update your {categoryName} schedule
                   </label>
                   <p id={recurrenceId} className="text-muted-foreground">
