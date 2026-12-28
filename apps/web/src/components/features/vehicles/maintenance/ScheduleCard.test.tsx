@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ScheduleCard } from './ScheduleCard';
@@ -141,5 +141,63 @@ describe('ScheduleCard — completed one-time', () => {
   it('does not offer Set up recurrence on a deactivated recurring schedule', () => {
     renderCard(schedule({ active: false, lastCompletedDate: '2026-06-01T00:00:00Z' }));
     expect(screen.queryByRole('button', { name: /set up recurrence/i })).not.toBeInTheDocument();
+  });
+});
+
+describe('ScheduleCard — next-due line', () => {
+  const due = { nextDueDate: '2027-06-28T00:00:00Z', nextDueMileage: 68538 };
+
+  it.each<[string, Partial<MaintenanceScheduleAttributes>, string]>([
+    [
+      'hybrid',
+      { recurrenceType: 'hybrid', intervalMiles: 5000 },
+      'Next due Jun 28, 2027 · at 68,538 miles',
+    ],
+    ['time', { recurrenceType: 'time' }, 'Next due Jun 28, 2027'],
+    [
+      'mileage',
+      { recurrenceType: 'mileage', intervalMonths: undefined, intervalMiles: 5000 },
+      'Next due at 68,538 miles',
+    ],
+    [
+      'hybrid with no due mileage',
+      { recurrenceType: 'hybrid', nextDueMileage: 0 },
+      'Next due Jun 28, 2027',
+    ],
+  ])('states where an active %s schedule falls due next', (_name, overrides, expected) => {
+    renderCard(schedule({ ...due, ...overrides }));
+    expect(screen.getByText(/^next due /i).textContent).toBe(expected);
+  });
+
+  it.each<[string, Partial<MaintenanceScheduleAttributes>]>([
+    ['a time schedule with no due date', { nextDueDate: undefined }],
+    ["a time schedule with Go's zero date", { nextDueDate: '0001-01-01T00:00:00Z' }],
+    ['an active one-time schedule', { oneTime: true, intervalMonths: undefined }],
+    ['an inactive repeating schedule', { active: false }],
+  ])('shows no next-due line on %s', (_name, overrides) => {
+    renderCard(schedule({ ...due, ...overrides }));
+    expect(screen.queryByText(/next due/i)).not.toBeInTheDocument();
+  });
+});
+
+// The API sends calendar dates as UTC midnight, which is the previous day in
+// any zone west of Greenwich.
+describe('ScheduleCard — calendar dates west of UTC', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
+  it('shows a one-time due date on its own day', () => {
+    vi.stubEnv('TZ', 'America/Los_Angeles');
+    renderCard(
+      schedule({ oneTime: true, intervalMonths: undefined, dueDate: '2027-01-15T00:00:00Z' }),
+    );
+    expect(screen.getByText(/due Jan 15, 2027/)).toBeInTheDocument();
+  });
+
+  it('shows a completion date on its own day', () => {
+    vi.stubEnv('TZ', 'America/Los_Angeles');
+    renderCard(schedule({ active: false, lastCompletedDate: '2026-06-01T00:00:00Z' }));
+    expect(screen.getByText(/Jun 1, 2026/)).toBeInTheDocument();
   });
 });

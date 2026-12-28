@@ -1,6 +1,8 @@
 import { Button } from '../../../ui/button';
 import { SeverityChip } from './SeverityChip';
 import { cn } from '../../../../lib/utils';
+import { apiDateToDateOnly, formatDateOnly } from '../../../../lib/dateOnly';
+import { tracksMileage, tracksTime, type TrackBy } from '../../../../lib/maintenanceDue';
 import type { MaintenanceSchedule } from '../../../../types/models/maintenanceSchedule';
 
 interface ScheduleCardProps {
@@ -26,7 +28,7 @@ function recurrenceLine(schedule: MaintenanceSchedule): string {
 
   const parts: string[] = [];
   if (oneTime) {
-    if (dueDate) parts.push(`due ${new Date(dueDate).toLocaleDateString()}`);
+    if (dueDate) parts.push(`due ${formatDateOnly(apiDateToDateOnly(dueDate))}`);
     if (dueMileage) parts.push(`at ${dueMileage.toLocaleString()} miles`);
   } else {
     if (intervalMonths) {
@@ -39,6 +41,29 @@ function recurrenceLine(schedule: MaintenanceSchedule): string {
   return parts.length > 0 ? parts.join(' · ') : recurrenceType;
 }
 
+/** How the API encodes an unset date: Go's zero time. */
+const ZERO_DATE_PREFIX = '0001-01-01';
+
+/**
+ * Where a repeating schedule falls due next, limited to the axes it is judged
+ * on. Null when there is nothing to state: a one-time schedule already states
+ * its due point on the recurrence line, and a deactivated one has no next cycle.
+ */
+function nextDueLine(schedule: MaintenanceSchedule): string | null {
+  const { recurrenceType, oneTime, active, nextDueDate, nextDueMileage } = schedule.attributes;
+  if (oneTime || !active) return null;
+  const trackBy = recurrenceType as TrackBy;
+
+  const parts: string[] = [];
+  if (tracksTime(trackBy) && nextDueDate && !nextDueDate.startsWith(ZERO_DATE_PREFIX)) {
+    parts.push(formatDateOnly(apiDateToDateOnly(nextDueDate)));
+  }
+  if (tracksMileage(trackBy) && nextDueMileage) {
+    parts.push(`at ${nextDueMileage.toLocaleString()} miles`);
+  }
+  return parts.length > 0 ? `Next due ${parts.join(' · ')}` : null;
+}
+
 /**
  * The completed line: date and odometer, both of which FR-COMPLETE-3 requires a
  * deactivated schedule to keep showing. Either may be absent — a schedule can
@@ -47,7 +72,7 @@ function recurrenceLine(schedule: MaintenanceSchedule): string {
 function completedLine(schedule: MaintenanceSchedule): string {
   const { lastCompletedDate, lastCompletedMileage } = schedule.attributes;
   const parts: string[] = [];
-  if (lastCompletedDate) parts.push(new Date(lastCompletedDate).toLocaleDateString());
+  if (lastCompletedDate) parts.push(formatDateOnly(apiDateToDateOnly(lastCompletedDate)));
   if (lastCompletedMileage) parts.push(`${lastCompletedMileage.toLocaleString()} miles`);
   return parts.length > 0 ? `Completed ${parts.join(' · ')}` : 'Completed';
 }
@@ -60,7 +85,7 @@ function completedLine(schedule: MaintenanceSchedule): string {
  *    button, and — for a one-time schedule — a Set up recurrence action
  *    (FR-UI-3, FR-CONV-4's second entry point).
  *  - active one-time: a One-time badge and a stated due point (FR-UI-2).
- *  - active recurring: unchanged from before this task.
+ *  - active recurring: the interval, and under it the next due point.
  *
  * Tone comes from `status`, never `severity`: they are different vocabularies
  * on the same resource — `status` is how due it is, `severity` is how much it
@@ -74,6 +99,7 @@ export function ScheduleCard({
   onConvert,
 }: ScheduleCardProps) {
   const { status, severity, active, oneTime } = schedule.attributes;
+  const nextDue = nextDueLine(schedule);
 
   // A deactivated row's status describes a cycle that is over, so it gets no
   // tone at all rather than a stale one.
@@ -105,6 +131,8 @@ export function ScheduleCard({
       ) : (
         <p className="text-xs text-muted-foreground">{completedLine(schedule)}</p>
       )}
+
+      {nextDue && <p className="text-xs text-muted-foreground">{nextDue}</p>}
 
       {canWrite && active && (
         <Button type="button" size="sm" variant="outline" onClick={() => onComplete(schedule)}>
