@@ -1,4 +1,5 @@
 import { useId } from 'react';
+import { formatMileage } from '@myfleet/ui-components';
 import type { Control } from 'react-hook-form';
 import { formatDateOnly, recordInstantToDateOnly } from '../../../../lib/dateOnly';
 import type {
@@ -37,7 +38,7 @@ function describeRecord(record: MaintenanceRecord): string {
   const { performedAt, mileage } = record.attributes;
   const date = formatDateOnly(recordInstantToDateOnly(performedAt));
   return mileage > 0
-    ? `${date} at ${mileage.toLocaleString()} mi`
+    ? `${date} at ${formatMileage(mileage)}`
     : `${date}, odometer not recorded`;
 }
 
@@ -103,7 +104,7 @@ function OdometerField({
           id={warningId}
           className="rounded-sm border border-warning-border bg-warning-subtle p-3 text-sm text-warning-subtle-foreground"
         >
-          This is above the vehicle&apos;s current odometer ({currentMileage.toLocaleString()} mi).
+          This is above the vehicle&apos;s current odometer ({formatMileage(currentMileage)}).
           Check it, or continue if the odometer is out of date.
         </p>
       )}

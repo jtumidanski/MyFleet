@@ -129,12 +129,15 @@ export function MaintenanceScheduleForm({
     contextRef.current = ctx;
   });
 
-  // A lookup that settles differently can preselect an option, so an earlier
-  // "choose one" error no longer applies.
+  // A successful lookup preselects an option unless the user has chosen one for
+  // this category, so only then does an earlier "choose one" error stop applying.
+  // Other status changes, and the errors on a user's own choice, are left alone.
   const { clearErrors } = form;
+  const lookupPreselects =
+    lookup.status === 'ready' && values.startChoice?.categoryId !== values.categoryId;
   useEffect(() => {
-    clearErrors('startChoice');
-  }, [lookup.status, clearErrors]);
+    if (lookupPreselects) clearErrors('startChoice');
+  }, [lookupPreselects, clearErrors]);
 
   const clearStartErrors = () => form.clearErrors(START_FIELDS);
 

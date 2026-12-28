@@ -391,6 +391,49 @@ describe('MaintenanceScheduleForm — lookup', () => {
     expect(screen.queryByText('Choose when this was last done')).not.toBeInTheDocument();
   });
 
+  it('keeps the choose-an-option error when a refetch fails again', async () => {
+    listByVehicle.mockRejectedValue(new Error('unavailable'));
+    const { client, user } = renderForm();
+    await chooseCategory(user);
+    await fill(user, 'Every (months)', '6');
+    await screen.findByText(FAILED_LOOKUP);
+    await save(user);
+    await screen.findByText('Choose when this was last done');
+
+    // Held open so the loading state renders between the two failures.
+    let reject: (reason: Error) => void = () => undefined;
+    listByVehicle.mockReturnValue(
+      new Promise<ListResult>((_resolve, fail) => {
+        reject = fail;
+      }),
+    );
+    act(() => {
+      void client.invalidateQueries();
+    });
+    await screen.findByTestId('start-options-loading');
+    await act(async () => reject(new Error('unavailable')));
+
+    expect(await screen.findByText(FAILED_LOOKUP)).toBeInTheDocument();
+    expect(screen.getByText('Choose when this was last done')).toBeInTheDocument();
+  });
+
+  it('keeps the no-odometer error when a later lookup succeeds', async () => {
+    listByVehicle.mockRejectedValue(new Error('unavailable'));
+    const { client, user } = renderForm({ currentMileage: undefined });
+    await everyFiveThousandMiles(user);
+    await screen.findByText(FAILED_LOOKUP);
+    await chooseOption(user, 'Not sure, start from today');
+    await save(user);
+    await screen.findByText(NO_ODOMETER);
+
+    mockRecords();
+    await act(() => client.invalidateQueries());
+
+    await screen.findByRole('radio', { name: 'From your records' });
+    expect(radio('Not sure, start from today')).toBeChecked();
+    expect(screen.getByText(NO_ODOMETER)).toBeInTheDocument();
+  });
+
   it('treats an offline lookup as failed', async () => {
     onlineManager.setOnline(false);
     const { user } = renderForm();
