@@ -211,12 +211,15 @@ func (f raceFixture) race(t *testing.T, first, second func() error) (firstErr, s
 	return <-firstDone, <-secondDone
 }
 
-// assertOneCompletion checks that only the first operation's record and event
-// survived.
+// assertOneCompletion checks that only the first operation's record, mileage
+// row, and event survived.
 func (f raceFixture) assertOneCompletion(t *testing.T) {
 	t.Helper()
 	if n := countRows(t, f.db, "fleet.maintenance_records", "vehicle_id = ?", f.vehicleID); n != 1 {
 		t.Errorf("maintenance records = %d, want 1", n)
+	}
+	if n := countRows(t, f.db, "fleet.mileage_records", "vehicle_id = ?", f.vehicleID); n != 1 {
+		t.Errorf("mileage records = %d, want 1", n)
 	}
 	if n := f.gate.calls.Load(); n != 1 {
 		t.Errorf("completion events = %d, want 1", n)
