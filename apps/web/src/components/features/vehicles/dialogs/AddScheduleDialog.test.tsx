@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AddScheduleDialog } from './AddScheduleDialog';
 import { maintenanceScheduleService } from '../../../../services/api/MaintenanceScheduleService';
 import { maintenanceCategoryService } from '../../../../services/api/MaintenanceCategoryService';
+import { maintenanceRecordService } from '../../../../services/api/MaintenanceRecordService';
 
 vi.mock('../../../../services/api/MaintenanceScheduleService', () => ({
   maintenanceScheduleService: { createForVehicle: vi.fn() },
@@ -12,6 +13,10 @@ vi.mock('../../../../services/api/MaintenanceScheduleService', () => ({
 
 vi.mock('../../../../services/api/MaintenanceCategoryService', () => ({
   maintenanceCategoryService: { list: vi.fn() },
+}));
+
+vi.mock('../../../../services/api/MaintenanceRecordService', () => ({
+  maintenanceRecordService: { listByVehicle: vi.fn() },
 }));
 
 vi.mock('sonner', () => ({
@@ -82,6 +87,8 @@ beforeEach(() => {
       active: true,
     },
   });
+  vi.mocked(maintenanceRecordService.listByVehicle).mockReset();
+  vi.mocked(maintenanceRecordService.listByVehicle).mockResolvedValue({ data: [] });
   vi.mocked(maintenanceCategoryService.list).mockReset();
   vi.mocked(maintenanceCategoryService.list).mockResolvedValue({ data: categories });
 });
@@ -92,7 +99,7 @@ describe('AddScheduleDialog — create payload', () => {
     renderDialog();
 
     await chooseCategory();
-    await selectOption(/recurrence type/i, /hybrid/i);
+    await selectOption(/track by/i, /whichever comes first/i);
 
     const months = await screen.findByLabelText(/every \(months\)/i);
     await user.clear(months);
@@ -101,6 +108,8 @@ describe('AddScheduleDialog — create payload', () => {
     const miles = await screen.findByLabelText(/every \(miles\)/i);
     await user.clear(miles);
     await user.type(miles, '5000');
+
+    await user.click(await screen.findByRole('radio', { name: 'Set the first due point myself' }));
 
     const firstDueDate = screen.getByLabelText(/first due date/i);
     await user.clear(firstDueDate);
@@ -133,8 +142,8 @@ describe('AddScheduleDialog — create payload', () => {
     renderDialog();
 
     await chooseCategory();
-    await selectOption(/schedule type/i, /one-time/i);
-    await selectOption(/recurrence type/i, /hybrid/i);
+    await selectOption(/does this repeat/i, /one time/i);
+    await selectOption(/track by/i, /whichever comes first/i);
 
     const dueDate = await screen.findByLabelText(/^due date\b/i);
     await user.clear(dueDate);
@@ -168,7 +177,7 @@ describe('AddScheduleDialog — create payload', () => {
     renderDialog();
 
     await chooseCategory();
-    await selectOption(/schedule type/i, /one-time/i);
+    await selectOption(/does this repeat/i, /one time/i);
 
     const dueDate = await screen.findByLabelText(/^due date\b/i);
     await user.clear(dueDate);

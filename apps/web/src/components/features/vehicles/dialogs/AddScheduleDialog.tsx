@@ -7,20 +7,19 @@ import {
   useMaintenanceCategories,
   useCreateMaintenanceSchedule,
 } from '../../../../lib/hooks/api/maintenance';
-import type { MaintenanceScheduleFormInput } from '../../../../lib/schemas/maintenanceSchedule';
+import type { ScheduleSubmission } from '../../../../lib/schemas/maintenanceSchedule';
 
 interface AddScheduleDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   vehicleId: string;
-  /** The vehicle's odometer, used to default a recurring schedule's first-due odometer. */
+  /** The vehicle's stored odometer, which the server judges status against. */
   currentMileage?: number;
 }
 
 /**
- * Wraps MaintenanceScheduleForm. Handler lifted verbatim from
- * VehicleMaintenanceSection.tsx:110-124. maintenance_schedules stays
- * maintenance-only (PRD §2 non-goals), so the picker excludes modification
+ * Wraps MaintenanceScheduleForm and creates what it submits.
+ * maintenance_schedules stays maintenance-only (PRD §2 non-goals), so the picker excludes modification
  * categories, matching the section it replaces.
  */
 export function AddScheduleDialog({
@@ -37,21 +36,12 @@ export function AddScheduleDialog({
     [categories],
   );
 
-  const handleCreateSchedule = async (values: MaintenanceScheduleFormInput) => {
+  const handleCreateSchedule = async (submission: ScheduleSubmission) => {
     try {
-      const oneTime = values.kind === 'oneTime';
       await createSchedule.mutateAsync({
-        categoryId: values.categoryId,
-        recurrenceType: values.recurrenceType,
-        oneTime,
-        // A one-time schedule must carry no interval at all (FR-OT-3); the
-        // schema already blocks a value here, and undefined keeps a stale
-        // field from riding along if the user switched kinds.
-        intervalMonths: oneTime ? undefined : values.intervalMonths,
-        intervalMiles: oneTime ? undefined : values.intervalMiles,
-        // The date input yields YYYY-MM-DD; the API takes RFC3339.
-        dueDate: values.dueDate ? new Date(values.dueDate).toISOString() : undefined,
-        dueMileage: values.dueMileage,
+        ...submission,
+        // The form yields YYYY-MM-DD; the API takes RFC3339.
+        dueDate: submission.dueDate ? new Date(submission.dueDate).toISOString() : undefined,
       });
       toast.success('Maintenance schedule created');
       onOpenChange(false);
@@ -69,6 +59,7 @@ export function AddScheduleDialog({
         </DialogHeader>
         {categories && (
           <MaintenanceScheduleForm
+            vehicleId={vehicleId}
             categories={maintenanceCategories}
             currentMileage={currentMileage}
             onSubmit={handleCreateSchedule}
