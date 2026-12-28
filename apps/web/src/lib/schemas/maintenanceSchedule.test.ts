@@ -55,6 +55,16 @@ describe('convertToRecurrenceSchema', () => {
   });
 });
 
+describe('convertToRecurrenceSchema — interval limit', () => {
+  it('rejects more than 1,200 months', () => {
+    const result = convertToRecurrenceSchema.safeParse({
+      recurrenceType: 'time',
+      intervalMonths: 1201,
+    });
+    expect(result.error?.issues.map((i) => i.message)).toEqual(['Enter 1,200 months or fewer']);
+  });
+});
+
 describe('convertToRecurrenceSchema — missing interval messages', () => {
   it('asks for both intervals in plain words', () => {
     const result = convertToRecurrenceSchema.safeParse({ recurrenceType: 'hybrid' });
@@ -353,7 +363,7 @@ describe('scheduleFormSchema', () => {
     ],
     [
       'months too large',
-      { ...base, intervalMonths: 999999 },
+      { ...base, intervalMonths: 1201 },
       context,
       'intervalMonths',
       'Enter 1,200 months or fewer',
@@ -409,6 +419,13 @@ describe('scheduleFormSchema', () => {
       'Odometer cannot be negative',
     ],
     [
+      'record odometer not whole',
+      { ...base, recordMileages: { r1: 63000.5 } },
+      noRecordMileage,
+      'recordMileages',
+      'Odometer must be a whole number',
+    ],
+    [
       'first due date missing',
       { ...firstDue, dueDate: undefined },
       context,
@@ -459,6 +476,10 @@ describe('scheduleFormSchema', () => {
     ],
   ])('%s', (_name, values, ctx, path, message) => {
     expect(issues(values, ctx)).toEqual([[path, message]]);
+  });
+
+  it('accepts 1,200 months', () => {
+    expect(issues({ ...base, intervalMonths: 1200 })).toEqual([]);
   });
 
   it('accepts a due date in the past', () => {

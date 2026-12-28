@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import {
   assessDuePoint,
   describeDuePoint,
@@ -88,6 +88,14 @@ describe('assessDuePoint', () => {
     });
   });
 
+  it('is not overdue exactly at UTC midnight of the due date', () => {
+    vi.stubEnv('TZ', 'UTC');
+    expect(assessDuePoint({ date: '2026-12-29' }, new Date('2026-12-29T00:00:00Z'))).toEqual({
+      overdue: false,
+      time: { overdue: false, days: 0 },
+    });
+  });
+
   it('is not overdue before UTC midnight of the due date, east of UTC', () => {
     vi.stubEnv('TZ', 'Pacific/Auckland');
     expect(assessDuePoint({ date: '2026-12-29' }, new Date('2026-12-28T20:00:00Z'))).toEqual({
@@ -106,6 +114,11 @@ describe('assessDuePoint', () => {
 });
 
 describe('describeDuePoint', () => {
+  // The day counts depend on which calendar day NOW falls on.
+  beforeEach(() => {
+    vi.stubEnv('TZ', 'UTC');
+  });
+
   const describePoint = (due: DuePoint, currentMileage?: number) =>
     describeDuePoint(due, assessDuePoint(due, NOW, currentMileage));
 

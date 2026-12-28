@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MaintenanceScheduleForm } from './MaintenanceScheduleForm';
@@ -92,7 +92,7 @@ function renderForm(props: Partial<React.ComponentProps<typeof MaintenanceSchedu
       />
     </QueryClientProvider>,
   );
-  return { onSubmit, user: userEvent.setup() };
+  return { client, onSubmit, user: userEvent.setup() };
 }
 
 type User = ReturnType<typeof userEvent.setup>;
@@ -375,6 +375,22 @@ describe('MaintenanceScheduleForm — lookup', () => {
     );
   });
 
+  it('drops the choose-an-option error once a later lookup preselects one', async () => {
+    listByVehicle.mockRejectedValue(new Error('unavailable'));
+    const { client, user } = renderForm();
+    await chooseCategory(user);
+    await fill(user, 'Every (months)', '6');
+    await screen.findByText(FAILED_LOOKUP);
+    await save(user);
+    await screen.findByText('Choose when this was last done');
+
+    mockRecords();
+    await act(() => client.invalidateQueries());
+
+    await waitFor(() => expect(radio('From your records')).toBeChecked());
+    expect(screen.queryByText('Choose when this was last done')).not.toBeInTheDocument();
+  });
+
   it('treats an offline lookup as failed', async () => {
     onlineManager.setOnline(false);
     const { user } = renderForm();
@@ -507,6 +523,44 @@ describe('MaintenanceScheduleForm — errors and warnings', () => {
       "This is above the vehicle's current odometer (65,328 mi). Check it, or continue if the odometer is out of date.",
     );
     expect(input(LAST_DONE_ODOMETER).getAttribute('aria-describedby')?.split(' ')).toContain(
+      warning.id,
+    );
+
+    await save(user);
+
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ dueMileage: 75000 })),
+    );
+  });
+
+  it('asks again for a record odometer that was typed and then cleared', async () => {
+    mockRecords([record(0)]);
+    const { user, onSubmit } = renderForm();
+    await everyFiveThousandMiles(user);
+    await waitFor(() => expect(radio('From your records')).toBeChecked());
+
+    await fill(user, RECORD_ODOMETER, '63000');
+    await user.clear(input(RECORD_ODOMETER));
+    await save(user);
+
+    const message = await screen.findByText('Enter the odometer when this was last done');
+    expect(input(RECORD_ODOMETER).getAttribute('aria-describedby')?.split(' ')).toContain(
+      message.id,
+    );
+    await expectNoCall(onSubmit, 'onSubmit');
+  });
+
+  it('warns about a record odometer above the current one without blocking', async () => {
+    mockRecords([record(0)]);
+    const { user, onSubmit } = renderForm();
+    await everyFiveThousandMiles(user);
+    await waitFor(() => expect(radio('From your records')).toBeChecked());
+    await fill(user, RECORD_ODOMETER, '70000');
+
+    const warning = screen.getByText(
+      "This is above the vehicle's current odometer (65,328 mi). Check it, or continue if the odometer is out of date.",
+    );
+    expect(input(RECORD_ODOMETER).getAttribute('aria-describedby')?.split(' ')).toContain(
       warning.id,
     );
 

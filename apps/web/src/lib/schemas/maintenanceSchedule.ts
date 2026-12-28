@@ -78,23 +78,29 @@ const lastOdometer = z
 /** How a recurring schedule's first due point is worked out. */
 export type StartOption = (typeof startOptions)[number];
 
-export interface ScheduleFormValues {
-  categoryId: string;
-  kind: (typeof scheduleKinds)[number];
-  recurrenceType: TrackBy;
-  intervalMonths?: number;
-  intervalMiles?: number;
+const scheduleFormFields = z.object({
+  categoryId: z.string().min(1, 'Category is required'),
+  kind: z.enum(scheduleKinds, { error: 'Choose whether this repeats' }),
+  recurrenceType,
+  intervalMonths,
+  intervalMiles,
   /** Remembers the category it was made for, so it lapses when that changes. */
-  startChoice?: { categoryId: string; option: StartOption };
+  startChoice: z.object({ categoryId: z.string(), option: z.enum(startOptions) }).optional(),
   /** YYYY-MM-DD */
-  lastDoneDate?: string;
-  lastDoneMileage?: number;
-  /** Odometer readings typed for records that have none, keyed by record id. */
-  recordMileages?: Record<string, number | undefined>;
+  lastDoneDate: z.string().optional(),
+  lastDoneMileage: lastOdometer.optional(),
+  /**
+   * Odometer readings typed for records that have none, keyed by record id.
+   * Checked in the refinement: an issue nested under a record id would not reach
+   * the field's message.
+   */
+  recordMileages: z.record(z.string(), z.number().optional()).optional(),
   /** YYYY-MM-DD */
-  dueDate?: string;
-  dueMileage?: number;
-}
+  dueDate: z.string().optional(),
+  dueMileage,
+});
+
+export type ScheduleFormValues = z.infer<typeof scheduleFormFields>;
 
 /** The search for the chosen category's latest maintenance record. */
 export interface RecordLookup {
@@ -203,87 +209,71 @@ export function pruneHidden(
 
 /** The schema for values that have already been through `pruneHidden`. */
 export function scheduleFormSchema(ctx: ScheduleFormContext) {
-  return z
-    .object({
-      categoryId: z.string().min(1, 'Category is required'),
-      kind: z.enum(scheduleKinds, { error: 'Choose whether this repeats' }),
-      recurrenceType,
-      intervalMonths,
-      intervalMiles,
-      startChoice: z.object({ categoryId: z.string(), option: z.enum(startOptions) }).optional(),
-      lastDoneDate: z.string().optional(),
-      lastDoneMileage: lastOdometer.optional(),
-      // Checked below: an issue nested under a record id would not reach the
-      // field's message.
-      recordMileages: z.record(z.string(), z.number().optional()).optional(),
-      dueDate: z.string().optional(),
-      dueMileage,
-    })
-    .superRefine((data, refinement) => {
-      const visible = visibleFields(data, ctx);
-      const addIssue = (field: keyof ScheduleFormValues, message: string) =>
-        refinement.addIssue({ code: 'custom', path: [field], message });
+  return scheduleFormFields.superRefine((data, refinement) => {
+    const visible = visibleFields(data, ctx);
+    const addIssue = (field: keyof ScheduleFormValues, message: string) =>
+      refinement.addIssue({ code: 'custom', path: [field], message });
 
-      if (visible.intervalMonths && data.intervalMonths === undefined) {
-        addIssue('intervalMonths', MISSING_INTERVAL_MONTHS);
-      }
-      if (visible.intervalMiles && data.intervalMiles === undefined) {
-        addIssue('intervalMiles', MISSING_INTERVAL_MILES);
-      }
+    if (visible.intervalMonths && data.intervalMonths === undefined) {
+      addIssue('intervalMonths', MISSING_INTERVAL_MONTHS);
+    }
+    if (visible.intervalMiles && data.intervalMiles === undefined) {
+      addIssue('intervalMiles', MISSING_INTERVAL_MILES);
+    }
 
-      if (visible.start) {
-        const option = resolveStartOption(data.startChoice, data.categoryId, ctx.lookup);
-        if (option === undefined) {
-          addIssue('startChoice', 'Choose when this was last done');
-        } else if (
-          option === 'today' &&
-          tracksMileage(data.recurrenceType) &&
-          ctx.currentMileage === undefined
-        ) {
-          addIssue(
-            'startChoice',
-            'This vehicle has no odometer reading. Log one first, or choose another option.',
-          );
+    if (visible.start) {
+      const option = resolveStartOption(data.startChoice, data.categoryId, ctx.lookup);
+      if (option === undefined) {
+        addIssue('startChoice', 'Choose when this was last done');
+      } else if (
+        option === 'today' &&
+        tracksMileage(data.recurrenceType) &&
+        ctx.currentMileage === undefined
+      ) {
+        addIssue(
+          'startChoice',
+          'This vehicle has no odometer reading. Log one first, or choose another option.',
+        );
+      }
+    }
+
+    if (visible.lastDoneDate) {
+      if (!data.lastDoneDate) {
+        addIssue('lastDoneDate', 'Enter the date this was last done');
+      } else if (!isValidDateOnly(data.lastDoneDate)) {
+        addIssue('lastDoneDate', INVALID_DATE);
+      } else if (data.lastDoneDate > ctx.today) {
+        addIssue('lastDoneDate', 'The last done date cannot be in the future');
+      }
+    }
+    if (visible.lastDoneMileage && data.lastDoneMileage === undefined) {
+      addIssue('lastDoneMileage', MISSING_LAST_ODOMETER);
+    }
+
+    if (visible.recordMileages && ctx.lookup.record) {
+      const entered = data.recordMileages?.[ctx.lookup.record.id];
+      if (entered === undefined) {
+        addIssue('recordMileages', MISSING_LAST_ODOMETER);
+      } else {
+        const checked = lastOdometer.safeParse(entered);
+        for (const issue of checked.error?.issues ?? []) {
+          addIssue('recordMileages', issue.message);
         }
       }
+    }
 
-      if (visible.lastDoneDate) {
-        if (!data.lastDoneDate) {
-          addIssue('lastDoneDate', 'Enter the date this was last done');
-        } else if (!isValidDateOnly(data.lastDoneDate)) {
-          addIssue('lastDoneDate', INVALID_DATE);
-        } else if (data.lastDoneDate > ctx.today) {
-          addIssue('lastDoneDate', 'The last done date cannot be in the future');
-        }
+    const oneTime = data.kind === 'oneTime';
+    if (visible.dueDate) {
+      if (!data.dueDate) {
+        addIssue('dueDate', oneTime ? 'Enter the due date' : 'Enter the first due date');
+      } else if (!isValidDateOnly(data.dueDate)) {
+        addIssue('dueDate', INVALID_DATE);
       }
-      if (visible.lastDoneMileage && data.lastDoneMileage === undefined) {
-        addIssue('lastDoneMileage', MISSING_LAST_ODOMETER);
-      }
-
-      if (visible.recordMileages && ctx.lookup.record) {
-        const entered = data.recordMileages?.[ctx.lookup.record.id];
-        if (entered === undefined) {
-          addIssue('recordMileages', MISSING_LAST_ODOMETER);
-        } else {
-          const checked = lastOdometer.safeParse(entered);
-          for (const issue of checked.error?.issues ?? []) {
-            addIssue('recordMileages', issue.message);
-          }
-        }
-      }
-
-      const oneTime = data.kind === 'oneTime';
-      if (visible.dueDate) {
-        if (!data.dueDate) {
-          addIssue('dueDate', oneTime ? 'Enter the due date' : 'Enter the first due date');
-        } else if (!isValidDateOnly(data.dueDate)) {
-          addIssue('dueDate', INVALID_DATE);
-        }
-      }
-      if (visible.dueMileage && data.dueMileage === undefined) {
-        addIssue('dueMileage', oneTime ? 'Enter the due odometer' : 'Enter the first due odometer');
-      }
-    });
+    }
+    if (visible.dueMileage && data.dueMileage === undefined) {
+      addIssue('dueMileage', oneTime ? 'Enter the due odometer' : 'Enter the first due odometer');
+    }
+  });
 }
 
 export function maintenanceScheduleResolver(
@@ -359,17 +349,14 @@ export const convertToRecurrenceSchema = z
     intervalMiles,
   })
   .superRefine((data, ctx) => {
-    const coversTime = data.recurrenceType === 'time' || data.recurrenceType === 'hybrid';
-    const coversMileage = data.recurrenceType === 'mileage' || data.recurrenceType === 'hybrid';
-
-    if (coversTime && !data.intervalMonths) {
+    if (tracksTime(data.recurrenceType) && !data.intervalMonths) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['intervalMonths'],
         message: MISSING_INTERVAL_MONTHS,
       });
     }
-    if (coversMileage && !data.intervalMiles) {
+    if (tracksMileage(data.recurrenceType) && !data.intervalMiles) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
         path: ['intervalMiles'],

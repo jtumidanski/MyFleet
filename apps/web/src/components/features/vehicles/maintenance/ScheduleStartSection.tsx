@@ -171,7 +171,9 @@ export function ScheduleStartSection({
                             aria-describedby={details ? `${id}-details` : undefined}
                           />
                           <div className="grid gap-1">
-                            <Label htmlFor={id}>{label}</Label>
+                            <Label htmlFor={id} className="cursor-pointer">
+                              {label}
+                            </Label>
                             {details && (
                               <p id={`${id}-details`} className="text-sm text-muted-foreground">
                                 {details}

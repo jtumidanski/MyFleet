@@ -129,6 +129,13 @@ export function MaintenanceScheduleForm({
     contextRef.current = ctx;
   });
 
+  // A lookup that settles differently can preselect an option, so an earlier
+  // "choose one" error no longer applies.
+  const { clearErrors } = form;
+  useEffect(() => {
+    clearErrors('startChoice');
+  }, [lookup.status, clearErrors]);
+
   const clearStartErrors = () => form.clearErrors(START_FIELDS);
 
   const submit = () => {

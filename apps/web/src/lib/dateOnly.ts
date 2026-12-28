@@ -4,9 +4,10 @@
  */
 
 const DATE_ONLY = /^(\d{4})-(\d{2})-(\d{2})$/;
-const MS_PER_DAY = 86_400_000;
+export const MS_PER_DAY = 86_400_000;
 
-function toUtcMillis(date: string): number {
+/** The instant of UTC midnight on `date`. */
+export function toUtcMillis(date: string): number {
   const [year, month, day] = date.split('-').map(Number) as [number, number, number];
   return Date.UTC(year, month - 1, day);
 }
