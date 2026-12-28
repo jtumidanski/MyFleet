@@ -54,15 +54,15 @@ replicas:
 # `latest` is only the seed for the first sync.
 images:
   - name: registry.tumidanski/jtumidanski/myfleet-auth-service
-    newTag: 92a9de07dc376543f072d689cfcffc854282a31f
+    newTag: 05e83dfb16feb1da887af490beb1d3417565f29b
   - name: registry.tumidanski/jtumidanski/myfleet-fleet-service
-    newTag: 92a9de07dc376543f072d689cfcffc854282a31f
+    newTag: 05e83dfb16feb1da887af490beb1d3417565f29b
   - name: registry.tumidanski/jtumidanski/myfleet-media-service
-    newTag: 92a9de07dc376543f072d689cfcffc854282a31f
+    newTag: 05e83dfb16feb1da887af490beb1d3417565f29b
   - name: registry.tumidanski/jtumidanski/myfleet-notification-service
-    newTag: 92a9de07dc376543f072d689cfcffc854282a31f
+    newTag: 05e83dfb16feb1da887af490beb1d3417565f29b
   - name: registry.tumidanski/jtumidanski/myfleet-web
-    newTag: 92a9de07dc376543f072d689cfcffc854282a31f
+    newTag: 05e83dfb16feb1da887af490beb1d3417565f29b
 
 patches:
   - path: patches/auth-service-config.yaml
