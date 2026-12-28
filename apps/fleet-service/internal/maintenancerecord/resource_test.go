@@ -52,7 +52,7 @@ func newRecordRouterWithCategories(t *testing.T, cats stubCategories) (chi.Route
 	log.SetOutput(io.Discard)
 
 	r := chi.NewRouter()
-	r.Group(InitializeRoutes(log, db, stubVehicles{map[string]string{"v1": "f1"}}, cats, nil, mileage.NewAdministrator(db)))
+	r.Group(InitializeRoutes(log, db, stubVehicles{map[string]string{"v1": "f1"}}, cats, nil, mileage.NewAdministrator(db), nil))
 	return r, db
 }
 
@@ -63,7 +63,7 @@ func newRecordRouterWithDocs(t *testing.T, docs DocumentValidator) (chi.Router, 
 	log.SetOutput(io.Discard)
 
 	r := chi.NewRouter()
-	r.Group(InitializeRoutes(log, db, stubVehicles{map[string]string{"v1": "f1"}}, stubCategories{}, docs, mileage.NewAdministrator(db)))
+	r.Group(InitializeRoutes(log, db, stubVehicles{map[string]string{"v1": "f1"}}, stubCategories{}, docs, mileage.NewAdministrator(db), nil))
 	return r, db
 }
 

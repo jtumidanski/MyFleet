@@ -1,10 +1,13 @@
 package mileage
 
 import (
+	"errors"
 	"testing"
 	"time"
 
 	"gorm.io/gorm"
+
+	"github.com/jtumidanski/myfleet/packages/shared-go/server"
 )
 
 func reading(vehicleID string, miles int, source, ref string) Model {
@@ -192,5 +195,31 @@ func TestValidSource(t *testing.T) {
 		if ValidSource(s) {
 			t.Errorf("ValidSource(%q) = true, want false", s)
 		}
+	}
+}
+
+func TestCurrentTx(t *testing.T) {
+	db := newTestDB(t)
+	seedVehicle(t, db, "v1", 4200)
+	seedDeletedVehicle(t, db, "v-deleted", 900)
+	a := NewAdministrator(db)
+
+	err := db.Transaction(func(tx *gorm.DB) error {
+		got, err := a.CurrentTx(tx, "v1")
+		if err != nil {
+			return err
+		}
+		if got != 4200 {
+			t.Errorf("CurrentTx = %d, want 4200", got)
+		}
+		for _, id := range []string{"nope", "v-deleted"} {
+			if _, err := a.CurrentTx(tx, id); !errors.Is(err, server.ErrNotFound) {
+				t.Errorf("CurrentTx(%q) err = %v, want server.ErrNotFound", id, err)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("CurrentTx: %v", err)
 	}
 }
