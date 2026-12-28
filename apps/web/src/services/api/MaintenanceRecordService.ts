@@ -28,16 +28,18 @@ class MaintenanceRecordService extends BaseService<
   protected readonly resourceType = 'maintenanceRecords';
   protected readonly basePath = '/api/fleet/maintenance-records';
 
-  /** GET /api/fleet/vehicles/{vehicleId}/maintenance-records[?kind=…] */
+  /** GET /api/fleet/vehicles/{vehicleId}/maintenance-records[?kind=…&categoryId=…] */
   listByVehicle(
     vehicleId: string,
     kind?: MaintenanceCategoryKind,
-    params?: { page?: number; pageSize?: number },
+    params?: { page?: number; pageSize?: number; categoryId?: string },
   ) {
     const search = new URLSearchParams();
     if (kind) search.set('kind', kind);
     if (params?.page != null) search.set('page[number]', String(params.page));
     if (params?.pageSize != null) search.set('page[size]', String(params.pageSize));
+    // The server answers 422 to an empty value, so it is never sent.
+    if (params?.categoryId) search.set('categoryId', params.categoryId);
     const qs = search.toString();
     const path = `/api/fleet/vehicles/${vehicleId}/maintenance-records`;
     return this.listAt(qs ? `${path}?${qs}` : path);

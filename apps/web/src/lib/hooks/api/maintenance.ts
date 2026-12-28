@@ -29,6 +29,8 @@ import type {
  * all                              -> ['maintenanceRecords']
  * lists()                          -> ['maintenanceRecords', 'list']
  * list({ vehicleId, kind })        -> ['maintenanceRecords', 'list', { vehicleId, kind }]
+ * latest({ vehicleId, categoryId }) -> ['maintenanceRecords', 'list', 'latest', { vehicleId, categoryId }]
+ *                                     (under lists(), so invalidating lists() covers it)
  * details()                        -> ['maintenanceRecords', 'detail']
  * detail(id)                       -> ['maintenanceRecords', 'detail', id]
  */
@@ -37,6 +39,8 @@ export const maintenanceRecordKeys = {
   lists: () => [...maintenanceRecordKeys.all, 'list'] as const,
   list: (params: { vehicleId: string; kind?: MaintenanceCategoryKind }) =>
     [...maintenanceRecordKeys.lists(), params] as const,
+  latest: (params: { vehicleId: string; categoryId: string }) =>
+    [...maintenanceRecordKeys.lists(), 'latest', params] as const,
   details: () => [...maintenanceRecordKeys.all, 'detail'] as const,
   detail: (id: string) => [...maintenanceRecordKeys.details(), id] as const,
 };
@@ -146,6 +150,41 @@ export function useMaintenanceRecords(
       // fetches, and the last page is the freshest information we have.
       total: data.pages[data.pages.length - 1]?.meta?.total ?? 0,
     }),
+  });
+}
+
+/**
+ * GET /api/fleet/vehicles/{vehicleId}/maintenance-records?categoryId=… — the
+ * newest record in one category, or null when there is none.
+ *
+ * No placeholderData: carrying the previous category's record forward would
+ * offer it as this category's last service.
+ */
+export function useLatestMaintenanceRecord(
+  vehicleId: string,
+  categoryId: string,
+  options: { enabled: boolean },
+) {
+  return useQuery({
+    queryKey: maintenanceRecordKeys.latest({ vehicleId, categoryId }),
+    queryFn: async () => {
+      const result = await maintenanceRecordService.listByVehicle(vehicleId, undefined, {
+        page: 1,
+        pageSize: 1,
+        categoryId,
+      });
+      // An older server ignores the categoryId parameter and returns the newest
+      // record of any category. That must not pass as this category's.
+      const record = result.data[0];
+      if (record && record.attributes.categoryId !== categoryId) {
+        throw new Error('maintenance record lookup returned another category');
+      }
+      return result;
+    },
+    enabled: options.enabled && !!vehicleId && !!categoryId,
+    staleTime: 60 * 1000,
+    gcTime: 5 * 60 * 1000,
+    select: (result) => result.data[0] ?? null,
   });
 }
 
