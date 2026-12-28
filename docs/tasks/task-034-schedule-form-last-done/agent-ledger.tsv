@@ -30,3 +30,6 @@ ts	kind	unit	agent_type	model	turns	tool_calls	tool_result_bytes	return_bytes	st
 2026-12-28T16:58:51Z	agent	Final fix wave	task-implementer	sonnet	-	-	-	-	DONE	0e58148	-	-	-	-
 2026-12-28T17:00:23Z	agent	Final fix wave	task-reviewer	sonnet	-	-	-	-	DONE	-	CHANGES_REQUIRED	yes	docs/tasks/task-034-schedule-form-last-done/reviews/final-fix.md	-
 2026-12-28T17:02:48Z	agent	Final fix wave (flagless)	task-verifier	haiku	-	-	-	-	PASS	0e58148	-	-	-	-
+2026-12-28T17:04:30Z	agent	Final fix 2	task-implementer	sonnet	-	-	-	-	DONE	257d288	-	-	-	-
+2026-12-28T17:05:50Z	agent	Final fix 2	task-reviewer	sonnet	-	-	-	-	DONE	-	APPROVED	no	docs/tasks/task-034-schedule-form-last-done/reviews/final-fix-2.md	-
+2026-12-28T17:05:50Z	agent	Final fix 2 (flagless)	task-verifier	haiku	-	-	-	-	FAIL	257d288	-	-	-	-
