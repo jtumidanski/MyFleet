@@ -3,6 +3,7 @@ package maintenancerecord
 import (
 	"context"
 	"net/http"
+	"net/url"
 	"slices"
 	"time"
 
@@ -85,7 +86,15 @@ func InitializeRoutes(
 				return
 			}
 
-			kind, err := maintenancecategory.ParseKind(req.URL.Query().Get("kind"))
+			// Not req.URL.Query(), which silently drops a pair that fails to
+			// unescape and so would list unfiltered.
+			query, err := url.ParseQuery(req.URL.RawQuery)
+			if err != nil {
+				server.WriteError(w, server.ErrValidation)
+				return
+			}
+
+			kind, err := maintenancecategory.ParseKind(query.Get("kind"))
 			if err != nil {
 				server.WriteError(w, err)
 				return
@@ -108,8 +117,8 @@ func InitializeRoutes(
 
 			// Has, not a non-empty check: `?categoryId=` is malformed and must not
 			// silently list everything.
-			if q := req.URL.Query(); q.Has("categoryId") {
-				id, err := uuid.Parse(q.Get("categoryId"))
+			if query.Has("categoryId") {
+				id, err := uuid.Parse(query.Get("categoryId"))
 				if err != nil {
 					server.WriteError(w, server.ErrValidation)
 					return

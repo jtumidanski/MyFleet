@@ -382,3 +382,25 @@ func TestNextDue_monthEndVectors(t *testing.T) {
 		}
 	}
 }
+
+// PRD acceptance criterion 1. A new schedule has no completion point; its due
+// point is stored as the anchor and copied to next-due.
+func TestNewMileageScheduleShortOfItsDuePointIsOK(t *testing.T) {
+	m, err := NewBuilder().
+		SetVehicleID("v1").
+		SetCategoryID("c1").
+		SetRecurrenceType("mileage").
+		SetIntervalMiles(5000).
+		SetDuePoint(time.Time{}, 68538).
+		SetCurrentMileage(65328).
+		Build()
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if m.NextDueMileage() != 68538 {
+		t.Fatalf("next_due_mileage = %d, want 68538", m.NextDueMileage())
+	}
+	if got := DueState(m.AsSchedule(), base, 65328, DefaultThresholds); got != "ok" || m.Status() != "ok" {
+		t.Fatalf("due state = %s, stored status = %s, want ok", got, m.Status())
+	}
+}

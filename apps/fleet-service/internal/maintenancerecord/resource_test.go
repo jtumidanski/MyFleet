@@ -686,7 +686,7 @@ func TestList_categoryNoMatchIsEmpty(t *testing.T) {
 func TestList_malformedCategoryIs422(t *testing.T) {
 	r, _ := newRecordRouter(t)
 
-	for _, value := range []string{"not-a-uuid", ""} {
+	for _, value := range []string{"not-a-uuid", "", "%zz"} {
 		rec := serveAs(r, http.MethodGet, "/vehicles/v1/maintenance-records?categoryId="+value, "", identity("owner", "f1"))
 		if rec.Code != http.StatusUnprocessableEntity {
 			t.Errorf("categoryId=%q: status = %d, want 422", value, rec.Code)

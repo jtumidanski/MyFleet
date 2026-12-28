@@ -208,6 +208,21 @@ func TestListByVehicle_tiesAreStable(t *testing.T) {
 	older2 := insertRecord(t, a, "v1", "c1", 1, 0)
 	newer := insertRecord(t, a, "v1", "c1", 1, 0)
 
+	// Fixed ids, the first inserted being the smaller: without the id
+	// tiebreaker the pair comes back in insertion order, which is then wrong.
+	for _, pair := range []struct {
+		id    *string
+		fixed string
+	}{
+		{&older1, "00000000-0000-0000-0000-000000000001"},
+		{&older2, "00000000-0000-0000-0000-000000000002"},
+	} {
+		if err := db.Exec("UPDATE fleet.maintenance_records SET id = ? WHERE id = ?", pair.fixed, *pair.id).Error; err != nil {
+			t.Fatalf("set id: %v", err)
+		}
+		*pair.id = pair.fixed
+	}
+
 	createdAt := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
 	for id, at := range map[string]time.Time{
 		older1: createdAt,
@@ -219,7 +234,7 @@ func TestListByVehicle_tiesAreStable(t *testing.T) {
 		}
 	}
 
-	want := []string{newer, max(older1, older2), min(older1, older2)}
+	want := []string{newer, older2, older1}
 	for i, wantID := range want {
 		ms, total, err := NewProvider(db).ListByVehicle("v1", nil, server.Page{Number: i + 1, Size: 1})
 		if err != nil {
