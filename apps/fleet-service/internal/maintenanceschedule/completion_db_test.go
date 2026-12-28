@@ -350,3 +350,25 @@ func TestCompleteInTransaction_inactiveScheduleWritesNothing(t *testing.T) {
 		t.Errorf("current_mileage = %d want 40000 (unchanged)", current)
 	}
 }
+
+// A schedule deleted while someone completes it is a 404, and the record and
+// mileage writes that preceded the advance roll back.
+func TestCompleteInTransaction_missingScheduleIsNotFound(t *testing.T) {
+	db := newCompletionDB(t)
+	vehicleID := seedVehicle(t, db, 40000)
+
+	deps := NewCompletionDeps(db, maintenancerecord.NewAdministrator(db, mileage.NewAdministrator(db)), NewAdministrator(db), mileage.NewAdministrator(db))
+	_, err := deps.CompleteInTransaction(logrus.New(), CompletionInput{
+		ScheduleID: "nope", VehicleID: vehicleID, CategoryID: "c1",
+		Date: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC), LatestMileage: 41000,
+	})
+	if !errors.Is(err, server.ErrNotFound) {
+		t.Fatalf("want server.ErrNotFound, got %v", err)
+	}
+	if n := countRows(t, db, "fleet.maintenance_records", "vehicle_id = ?", vehicleID); n != 0 {
+		t.Errorf("wrote %d maintenance records", n)
+	}
+	if n := countRows(t, db, "fleet.mileage_records", "vehicle_id = ?", vehicleID); n != 0 {
+		t.Errorf("wrote %d mileage records", n)
+	}
+}

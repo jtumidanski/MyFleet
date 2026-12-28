@@ -2,6 +2,7 @@ package maintenanceschedule
 
 import (
 	"errors"
+	"reflect"
 	"testing"
 	"time"
 
@@ -65,7 +66,7 @@ func TestProcessorUpdate_rejectsOneTimeWithIntervals(t *testing.T) {
 // The conversion PATCH: oneTime=false, a recurrence type + interval, active,
 // and a cleared due point. Next-due then derives from the completion point the
 // completion flow already recorded. This fails outright unless
-// Administrator.Update names one_time / due_date / due_mileage in its column
+// Administrator.UpdateLocked names one_time / due_date / due_mileage in its column
 // map — the failure mode where the PATCH appears to succeed and changes nothing.
 func TestProcessorUpdate_conversionDerivesFromCompletionPoint(t *testing.T) {
 	db := newCompletionDB(t)
@@ -168,5 +169,58 @@ func TestProcessorUpdate_recomputesStatusAgainstTheVehicleOdometer(t *testing.T)
 	}
 	if updated.Severity() != "recommended" {
 		t.Fatalf("severity = %q want recommended", updated.Severity())
+	}
+}
+
+func TestProcessorUpdate_missingIsNotFound(t *testing.T) {
+	db := newCompletionDB(t)
+	proc := NewProcessor(logrus.New(), NewProvider(db), NewAdministrator(db))
+
+	_, err := proc.Update("nope", 0, func(m Model) Model { return m })
+	if !errors.Is(err, server.ErrNotFound) {
+		t.Fatalf("want server.ErrNotFound, got %v", err)
+	}
+}
+
+func TestUpdateLocked_mutateErrorWritesNothing(t *testing.T) {
+	db := newCompletionDB(t)
+	_, created := seedHybrid(t, db)
+	before := readEntity(t, db, created.ID())
+	boom := errors.New("boom")
+
+	_, err := NewAdministrator(db).UpdateLocked(created.ID(), func(m Model) (Model, error) {
+		return m.WithRecurrence("hybrid", 1, 1), boom
+	})
+	if err != boom {
+		t.Fatalf("want the mutate error unchanged, got %v", err)
+	}
+	if after := readEntity(t, db, created.ID()); !reflect.DeepEqual(before, after) {
+		t.Fatalf("row changed:\nbefore %+v\nafter  %+v", before, after)
+	}
+}
+
+// The update runs against the row as it is under the lock, so a deactivation
+// committed since the caller last read it is not undone.
+func TestUpdateLocked_seesCurrentState(t *testing.T) {
+	db := newCompletionDB(t)
+	_, created := seedHybrid(t, db)
+	if err := db.Exec("UPDATE fleet.maintenance_schedules SET active = ? WHERE id = ?",
+		false, created.ID()).Error; err != nil {
+		t.Fatalf("deactivate: %v", err)
+	}
+
+	sawActive := true
+	updated, err := NewAdministrator(db).UpdateLocked(created.ID(), func(m Model) (Model, error) {
+		sawActive = m.Active()
+		return m.WithRecurrence("hybrid", 6, m.IntervalMiles()), nil
+	})
+	if err != nil {
+		t.Fatalf("update: %v", err)
+	}
+	if sawActive {
+		t.Fatal("mutate saw a stale active row")
+	}
+	if updated.Active() || updated.IntervalMonths() != 6 {
+		t.Fatalf("want inactive with 6 months, got active=%v months=%d", updated.Active(), updated.IntervalMonths())
 	}
 }

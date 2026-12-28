@@ -1,6 +1,8 @@
 package maintenanceschedule
 
 import (
+	"errors"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -9,11 +11,22 @@ import (
 	"github.com/jtumidanski/myfleet/packages/shared-go/server"
 )
 
+// AdvanceTarget is what a locked schedule must match to be advanced by a record.
+type AdvanceTarget struct {
+	VehicleID  string
+	CategoryID string
+	Point      ServicePoint
+	Odometer   int // the vehicle's current reading, which status is judged against
+}
+
 // Administrator is the write interface for maintenance schedule data access.
 // All mutations (insert, update, advance, recompute, delete) go here.
 type Administrator interface {
 	Insert(Model) (Model, error)
-	Update(Model) (Model, error)
+	// UpdateLocked applies mutate to the schedule as it stands under its row
+	// lock and writes the result, all in one transaction. A missing schedule is
+	// ErrNotFound; an error from mutate is returned unchanged.
+	UpdateLocked(id string, mutate func(Model) (Model, error)) (Model, error)
 	Delete(id string) error
 	// Advance moves the schedule's completion point to (date, miles) and
 	// recomputes next_due_* (via NextDue) + status/severity (via DueState).
@@ -21,6 +34,11 @@ type Administrator interface {
 	// AdvanceTx is Advance using the supplied transaction handle, so the
 	// completion flow (design §10.3) can wrap it in one db.Transaction.
 	AdvanceTx(tx *gorm.DB, id string, date time.Time, miles int) error
+	// AdvanceMatchingTx advances the schedule to target.Point only if it is
+	// active, belongs to the target vehicle and category, and CheckAdvance
+	// allows it. Every refusal, a missing schedule included, is
+	// server.ErrValidation.
+	AdvanceMatchingTx(tx *gorm.DB, id string, target AdvanceTarget) error
 	// Recompute re-derives next_due_*, status, and severity for an existing
 	// schedule given the vehicle's current mileage and "now" (FR-MAINT-6).
 	Recompute(id string, currentMileage int, now time.Time) error
@@ -47,27 +65,43 @@ func (a *dbAdministrator) Insert(m Model) (Model, error) {
 	return Make(e), nil
 }
 
-func (a *dbAdministrator) Update(m Model) (Model, error) {
-	e := m.ToEntity()
-	if err := a.db.Model(&Entity{}).Where("id = ?", e.ID).
-		Updates(map[string]any{
-			"recurrence_type": e.RecurrenceType,
-			"interval_months": e.IntervalMonths,
-			"interval_miles":  e.IntervalMiles,
-			"one_time":        e.OneTime,
-			// e.DueDate is a *time.Time that ToEntity leaves nil for a zero
-			// time, so a cleared anchor writes SQL NULL rather than year 1.
-			"due_date":         e.DueDate,
-			"due_mileage":      e.DueMileage,
-			"active":           e.Active,
-			"next_due_date":    e.NextDueDate,
-			"next_due_mileage": e.NextDueMileage,
-			"status":           e.Status,
-			"severity":         e.Severity,
-		}).Error; err != nil {
+func (a *dbAdministrator) UpdateLocked(id string, mutate func(Model) (Model, error)) (Model, error) {
+	var out Model
+	err := a.db.Transaction(func(tx *gorm.DB) error {
+		current, err := lockSchedule(tx, id)
+		if err != nil {
+			return err
+		}
+		updated, err := mutate(current)
+		if err != nil {
+			return err
+		}
+		e := updated.ToEntity()
+		if err := tx.Model(&Entity{}).Where("id = ?", current.ID()).
+			Updates(map[string]any{
+				"recurrence_type": e.RecurrenceType,
+				"interval_months": e.IntervalMonths,
+				"interval_miles":  e.IntervalMiles,
+				"one_time":        e.OneTime,
+				// e.DueDate is a *time.Time that ToEntity leaves nil for a zero
+				// time, so a cleared anchor writes SQL NULL rather than year 1.
+				"due_date":         e.DueDate,
+				"due_mileage":      e.DueMileage,
+				"active":           e.Active,
+				"next_due_date":    e.NextDueDate,
+				"next_due_mileage": e.NextDueMileage,
+				"status":           e.Status,
+				"severity":         e.Severity,
+			}).Error; err != nil {
+			return err
+		}
+		out, err = get(tx, current.ID())
+		return err
+	})
+	if err != nil {
 		return Model{}, err
 	}
-	return a.get(e.ID)
+	return out, nil
 }
 
 func (a *dbAdministrator) Delete(id string) error {
@@ -86,46 +120,86 @@ func (a *dbAdministrator) Advance(id string, date time.Time, miles int) error {
 }
 
 func (a *dbAdministrator) AdvanceTx(tx *gorm.DB, id string, date time.Time, miles int) error {
-	var e Entity
-	// FR-COMPLETE-4. Two concurrent completions of the same one-time schedule
-	// must not both succeed, and a bare SELECT-then-check-then-UPDATE does not
-	// prevent that: under READ COMMITTED both readers see active=true and both
-	// pass the guard. Mutual exclusion comes from two things, not from the
-	// in-Go check:
-	//
-	//  1. this SELECT takes a row lock (FOR UPDATE), so the second transaction
-	//     blocks here until the first commits and then re-reads active=false;
-	//  2. the closing UPDATE re-asserts `active` in its WHERE, so even without
-	//     the lock the loser matches zero rows and fails.
-	//
-	// The in-Go check below is only a fast path that avoids doing the recurrence
-	// math for a row already known to be inactive.
-	//
-	// The lock clause is emitted only on Postgres: SQLite (the package's test
-	// harness) has no FOR UPDATE and would reject the statement outright. It
-	// serialises writers by database-level locking instead, and guarantee (2)
-	// holds on every dialect.
+	m, err := lockSchedule(tx, id)
+	if errors.Is(err, ErrNotFound) {
+		return server.ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if !m.Active() {
+		return server.ErrValidation
+	}
+	return advanceLocked(tx, m, date, miles, miles)
+}
+
+func (a *dbAdministrator) AdvanceMatchingTx(tx *gorm.DB, id string, target AdvanceTarget) error {
+	m, err := lockSchedule(tx, id)
+	if errors.Is(err, ErrNotFound) {
+		return server.ErrValidation
+	}
+	if err != nil {
+		return err
+	}
+	// Postgres returns uuids in lowercase whatever case the caller sent.
+	if !m.Active() ||
+		!strings.EqualFold(m.VehicleID(), target.VehicleID) ||
+		!strings.EqualFold(m.CategoryID(), target.CategoryID) ||
+		CheckAdvance(m.AsSchedule(), target.Point) != Eligible {
+		return server.ErrValidation
+	}
+	return advanceLocked(tx, m, target.Point.Date, target.Point.Mileage, target.Odometer)
+}
+
+// lockSchedule reads a live schedule on tx, holding its row lock until tx ends.
+// A missing or soft-deleted row is ErrNotFound.
+//
+// FR-COMPLETE-4. Two concurrent completions of the same one-time schedule
+// must not both succeed, and a bare SELECT-then-check-then-UPDATE does not
+// prevent that: under READ COMMITTED both readers see active=true and both
+// pass the guard. Mutual exclusion comes from two things, not from the
+// in-Go check:
+//
+//  1. this SELECT takes a row lock (FOR UPDATE), so the second transaction
+//     blocks here until the first commits and then re-reads active=false;
+//  2. the closing UPDATE re-asserts `active` in its WHERE, so even without
+//     the lock the loser matches zero rows and fails.
+//
+// The callers' in-Go Active check is only a fast path that avoids doing the
+// recurrence math for a row already known to be inactive.
+//
+// The lock clause is emitted only on Postgres: SQLite (the package's test
+// harness) has no FOR UPDATE and would reject the statement outright. It
+// serialises writers by database-level locking instead, and guarantee (2)
+// holds on every dialect.
+func lockSchedule(tx *gorm.DB, id string) (Model, error) {
 	sel := tx
 	if d := tx.Dialector; d != nil && d.Name() == "postgres" {
 		sel = tx.Clauses(clause.Locking{Strength: "UPDATE"})
 	}
-	if err := sel.First(&e, "id = ?", id).Error; err != nil {
-		return err
+	var e Entity
+	if err := sel.First(&e, "id = ? AND deleted_at IS NULL", id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return Model{}, ErrNotFound
+		}
+		return Model{}, err
 	}
-	if !e.Active {
-		return server.ErrValidation
-	}
+	return Make(e), nil
+}
 
+// advanceLocked completes m, as returned by lockSchedule, at (date, miles) and
+// recomputes next-due, with status judged against odometer.
+func advanceLocked(tx *gorm.DB, m Model, date time.Time, miles, odometer int) error {
 	// Clearing the anchor happens for BOTH kinds (FR-ANCHOR-3, FR-COMPLETE-2).
 	// For a recurring schedule it hands next-due permanently to interval
 	// arithmetic from the new completion point; for a one-time schedule the row
 	// is deactivated in the same update, so the cleared anchor is never read
 	// again. Clearing before NextDue is what stops a stale anchor from
 	// outranking the completion point.
-	m := Make(e).WithLastCompleted(date, miles).WithDuePoint(time.Time{}, 0)
+	m = m.WithLastCompleted(date, miles).WithDuePoint(time.Time{}, 0)
 	nd, nm := NextDue(m.AsSchedule())
 	m = m.WithNextDue(nd, nm)
-	state := DueState(m.AsSchedule(), time.Now().UTC(), miles, DefaultThresholds)
+	state := DueState(m.AsSchedule(), time.Now().UTC(), odometer, DefaultThresholds)
 	if m.OneTime() {
 		// A completed one-time schedule has no next due point at all, and the
 		// generic DueState reads a zero due-date as overdue. The row is being
@@ -152,11 +226,11 @@ func (a *dbAdministrator) AdvanceTx(tx *gorm.DB, id string, date time.Time, mile
 	if m.OneTime() {
 		updates["active"] = false
 	}
-	return applyAdvance(tx, id, updates)
+	return applyAdvance(tx, m.ID(), updates)
 }
 
 // applyAdvance writes a completion's column map, re-asserting `active` so a row
-// deactivated since AdvanceTx loaded it matches nothing. Zero rows affected is
+// deactivated since lockSchedule loaded it matches nothing. Zero rows affected is
 // the same validation failure the in-Go guard reports, which rolls the whole
 // completion transaction back.
 //
@@ -199,9 +273,10 @@ func (a *dbAdministrator) RecomputeTx(tx *gorm.DB, id string, currentMileage int
 	return tx.Model(&Entity{}).Where("id = ?", id).Updates(updates).Error
 }
 
-func (a *dbAdministrator) get(id string) (Model, error) {
+// get reads a live schedule on the supplied handle, without locking it.
+func get(tx *gorm.DB, id string) (Model, error) {
 	var e Entity
-	if err := a.db.First(&e, "id = ? AND deleted_at IS NULL", id).Error; err != nil {
+	if err := tx.First(&e, "id = ? AND deleted_at IS NULL", id).Error; err != nil {
 		return Model{}, err
 	}
 	return Make(e), nil
