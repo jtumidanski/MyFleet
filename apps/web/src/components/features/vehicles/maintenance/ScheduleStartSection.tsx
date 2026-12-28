@@ -60,8 +60,8 @@ function startChoices(lookup: RecordLookup, mode: ScheduleFormMode): StartChoice
 
 interface OdometerFieldProps {
   label: string;
-  value: number | undefined;
-  onChange: (value: number | undefined) => void;
+  value: number | null | undefined;
+  onChange: (value: number | null) => void;
   onBlur: () => void;
   name: string;
   inputRef: React.Ref<HTMLInputElement>;
@@ -83,7 +83,7 @@ function OdometerField({
 }: OdometerFieldProps) {
   const messageId = useId();
   const warningId = useId();
-  const above = value !== undefined && currentMileage !== undefined && value > currentMileage;
+  const above = value != null && currentMileage !== undefined && value > currentMileage;
 
   return (
     <>
@@ -95,7 +95,7 @@ function OdometerField({
           type="number"
           min={0}
           value={value ?? ''}
-          onChange={(e) => onChange(inputNumber(e.target))}
+          onChange={(e) => onChange(inputNumber(e.target) ?? null)}
           onBlur={onBlur}
           name={name}
           ref={inputRef}

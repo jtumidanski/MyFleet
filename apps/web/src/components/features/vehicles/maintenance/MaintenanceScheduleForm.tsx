@@ -105,8 +105,6 @@ export function MaintenanceScheduleForm({
   });
 
   // The default values cover every key, so the watched object is complete.
-  // The prefilled number inputs render from it, not from `field.value`, which
-  // falls back to the default when an edit clears the input.
   const values = useWatch({ control: form.control }) as ScheduleFormValues;
   const recurring = values.kind === 'recurring';
 
@@ -276,8 +274,8 @@ export function MaintenanceScheduleForm({
                   <Input
                     type="number"
                     min={1}
-                    value={values.intervalMonths ?? ''}
-                    onChange={(e) => field.onChange(inputNumber(e.target))}
+                    value={field.value ?? ''}
+                    onChange={(e) => field.onChange(inputNumber(e.target) ?? null)}
                     onBlur={field.onBlur}
                     name={field.name}
                     ref={field.ref}
@@ -300,8 +298,8 @@ export function MaintenanceScheduleForm({
                   <Input
                     type="number"
                     min={1}
-                    value={values.intervalMiles ?? ''}
-                    onChange={(e) => field.onChange(inputNumber(e.target))}
+                    value={field.value ?? ''}
+                    onChange={(e) => field.onChange(inputNumber(e.target) ?? null)}
                     onBlur={field.onBlur}
                     name={field.name}
                     ref={field.ref}
@@ -362,8 +360,8 @@ export function MaintenanceScheduleForm({
                   <Input
                     type="number"
                     min={1}
-                    value={values.dueMileage ?? ''}
-                    onChange={(e) => field.onChange(inputNumber(e.target))}
+                    value={field.value ?? ''}
+                    onChange={(e) => field.onChange(inputNumber(e.target) ?? null)}
                     onBlur={field.onBlur}
                     name={field.name}
                     ref={field.ref}

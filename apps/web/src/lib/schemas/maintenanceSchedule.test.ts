@@ -661,3 +661,50 @@ describe('scheduleFormSchema in edit mode', () => {
     ]);
   });
 });
+
+describe('cleared number fields', () => {
+  const cleared: ScheduleFormValues = {
+    ...base,
+    startChoice: choose('firstDue'),
+    intervalMonths: null,
+    intervalMiles: null,
+    dueDate: '2027-04-01',
+    dueMileage: null,
+  };
+
+  it('are asked for as missing, not rejected as the wrong type', async () => {
+    const result = await maintenanceScheduleResolver(context)(cleared, undefined, {
+      fields: {},
+      shouldUseNativeValidation: false,
+    });
+
+    expect(result.errors).toMatchObject({
+      intervalMonths: { message: 'Enter how many months between services' },
+      intervalMiles: { message: 'Enter how many miles between services' },
+      dueMileage: { message: 'Enter the first due odometer' },
+    });
+    expect(evaluateSchedule(cleared, context)).toBeNull();
+  });
+
+  it.each<[string, Partial<ScheduleFormValues>, RecordLookup]>([
+    ['the last-done odometer', { startChoice: choose('manual'), lastDoneMileage: null }, ready],
+    [
+      "a record's odometer",
+      { startChoice: choose('record'), recordMileages: { r1: null } },
+      { status: 'ready', record: recordWithoutMileage() },
+    ],
+  ])('include %s', (_name, overrides, lookup) => {
+    const ctx: ScheduleFormContext = { ...context, lookup };
+    const values: ScheduleFormValues = {
+      ...base,
+      recurrenceType: 'mileage',
+      intervalMiles: 5000,
+      ...overrides,
+    };
+    const result = scheduleFormSchema(ctx).safeParse(pruneHidden(values, ctx));
+
+    expect(result.error?.issues.map((i) => i.message)).toEqual([
+      'Enter the odometer when this was last done',
+    ]);
+  });
+});

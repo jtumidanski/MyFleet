@@ -548,6 +548,36 @@ describe('MaintenanceScheduleForm — kept input', () => {
   });
 });
 
+describe('MaintenanceScheduleForm — cleared after a remount', () => {
+  it('shows a cleared last-done odometer as empty, then takes exactly the new value', async () => {
+    const { user, onSubmit } = renderForm();
+    await everyFiveThousandMiles(user);
+    await chooseOption(user, 'Enter it myself');
+    await fill(user, LAST_DONE_ODOMETER, '61000');
+
+    await chooseOption(user, 'Not sure, start from today');
+    expect(queryInput(LAST_DONE_ODOMETER)).not.toBeInTheDocument();
+    await chooseOption(user, 'Enter it myself');
+    expect(input(LAST_DONE_ODOMETER)).toHaveValue(61000);
+
+    await user.clear(input(LAST_DONE_ODOMETER));
+    expect(input(LAST_DONE_ODOMETER)).toHaveValue(null);
+    await save(user);
+    expect(
+      await screen.findByText('Enter the odometer when this was last done'),
+    ).toBeInTheDocument();
+    await expectNoCall(onSubmit, 'onSubmit');
+
+    await user.type(input(LAST_DONE_ODOMETER), '62000');
+    expect(input(LAST_DONE_ODOMETER)).toHaveValue(62000);
+    await save(user);
+
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ dueMileage: 67000 })),
+    );
+  });
+});
+
 describe('MaintenanceScheduleForm — errors and warnings', () => {
   it('refuses to start from today without an odometer reading', async () => {
     const { user, onSubmit } = renderForm({ currentMileage: undefined });
@@ -797,6 +827,29 @@ describe('MaintenanceScheduleForm — edit', () => {
     expect(await screen.findByText('Enter the next due odometer')).toBeInTheDocument();
     expect(screen.getByText('Enter how many months between services')).toBeInTheDocument();
     expect(screen.getByText('Enter how many miles between services')).toBeInTheDocument();
+    await expectNoCall(onSubmit, 'onSubmit');
+  });
+
+  it.each<[string, string[], string[]]>([
+    [
+      'Time',
+      ['Every (miles)', NEXT_DUE_ODOMETER],
+      ['Enter how many miles between services', 'Enter the next due odometer'],
+    ],
+    ['Mileage', ['Every (months)'], ['Enter how many months between services']],
+  ])('keeps a cleared number empty across a round trip through %s', async (axis, names, errors) => {
+    const { user, onSubmit } = renderEdit();
+    for (const name of names) await user.clear(input(name));
+
+    await chooseAxis(user, axis);
+    for (const name of names) expect(queryInput(name), name).not.toBeInTheDocument();
+    await chooseAxis(user, 'Whichever comes first');
+
+    for (const name of names) expect(input(name), name).toHaveValue(null);
+    await save(user);
+
+    for (const message of errors) expect(await screen.findByText(message)).toBeInTheDocument();
+    for (const name of names) expect(input(name), name).toHaveValue(null);
     await expectNoCall(onSubmit, 'onSubmit');
   });
 

@@ -7,8 +7,9 @@
  *  - `recurrenceType`: 'time' | 'mileage' | 'hybrid'
  *
  * The form validates in two steps: prune, then validate. `visibleFields` is the
- * only visibility rule; `pruneHidden` clears every field it hides, and
- * `scheduleFormSchema` checks what is left. The form keeps what the user typed,
+ * only visibility rule; `pruneHidden` clears every field it hides and turns a
+ * cleared number (null) into undefined, and `scheduleFormSchema` checks what is
+ * left. The form keeps what the user typed,
  * while a hidden value can neither block submission nor reach the payload.
  *
  * One object with a superRefine rather than a discriminated union: zodResolver
@@ -106,7 +107,18 @@ const scheduleFormFields = z.object({
   dueMileage,
 });
 
-export type ScheduleFormValues = z.infer<typeof scheduleFormFields>;
+type ScheduleFields = z.infer<typeof scheduleFormFields>;
+
+type NumberField = 'intervalMonths' | 'intervalMiles' | 'lastDoneMileage' | 'dueMileage';
+
+/**
+ * What the form holds. A cleared number input is null, not undefined:
+ * react-hook-form reads a stored undefined as "use the default value", which
+ * would bring an edited schedule's old number back when its field remounts.
+ */
+export type ScheduleFormValues = Omit<ScheduleFields, NumberField | 'recordMileages'> & {
+  [Field in NumberField]?: number | null;
+} & { recordMileages?: Record<string, number | null | undefined> };
 
 /** The search for the chosen category's latest maintenance record. */
 export interface RecordLookup {
@@ -197,11 +209,11 @@ export function visibleFields(values: ScheduleFormValues, ctx: ScheduleFormConte
   };
 }
 
-/** A copy of `values` with every hidden field cleared. */
-export function pruneHidden(
-  values: ScheduleFormValues,
-  ctx: ScheduleFormContext,
-): ScheduleFormValues {
+/**
+ * A copy of `values` with every hidden field cleared and every cleared number
+ * made undefined, which is what the schema, preview, and submission read.
+ */
+export function pruneHidden(values: ScheduleFormValues, ctx: ScheduleFormContext): ScheduleFields {
   const visible = visibleFields(values, ctx);
   const recordId = ctx.lookup.record?.id;
 
@@ -209,17 +221,17 @@ export function pruneHidden(
     categoryId: values.categoryId,
     kind: values.kind,
     recurrenceType: values.recurrenceType,
-    intervalMonths: visible.intervalMonths ? values.intervalMonths : undefined,
-    intervalMiles: visible.intervalMiles ? values.intervalMiles : undefined,
+    intervalMonths: visible.intervalMonths ? (values.intervalMonths ?? undefined) : undefined,
+    intervalMiles: visible.intervalMiles ? (values.intervalMiles ?? undefined) : undefined,
     startChoice: visible.start ? values.startChoice : undefined,
     lastDoneDate: visible.lastDoneDate ? values.lastDoneDate : undefined,
-    lastDoneMileage: visible.lastDoneMileage ? values.lastDoneMileage : undefined,
+    lastDoneMileage: visible.lastDoneMileage ? (values.lastDoneMileage ?? undefined) : undefined,
     recordMileages:
       visible.recordMileages && recordId !== undefined
-        ? { [recordId]: values.recordMileages?.[recordId] }
+        ? { [recordId]: values.recordMileages?.[recordId] ?? undefined }
         : undefined,
     dueDate: visible.dueDate ? values.dueDate : undefined,
-    dueMileage: visible.dueMileage ? values.dueMileage : undefined,
+    dueMileage: visible.dueMileage ? (values.dueMileage ?? undefined) : undefined,
   };
 }
 
@@ -227,7 +239,7 @@ export function pruneHidden(
 export function scheduleFormSchema(ctx: ScheduleFormContext) {
   return scheduleFormFields.superRefine((data, refinement) => {
     const visible = visibleFields(data, ctx);
-    const addIssue = (field: keyof ScheduleFormValues, message: string) =>
+    const addIssue = (field: keyof ScheduleFields, message: string) =>
       refinement.addIssue({ code: 'custom', path: [field], message });
 
     if (visible.intervalMonths && data.intervalMonths === undefined) {
@@ -299,7 +311,8 @@ export function scheduleFormSchema(ctx: ScheduleFormContext) {
 export function maintenanceScheduleResolver(
   ctx: ScheduleFormContext,
 ): Resolver<ScheduleFormValues> {
-  const validate: Resolver<ScheduleFormValues> = zodResolver(scheduleFormSchema(ctx));
+  // Typed by the form's values: the schema only ever receives them pruned.
+  const validate = zodResolver(scheduleFormSchema(ctx)) as Resolver<ScheduleFormValues>;
   return (values, context, options) => validate(pruneHidden(values, ctx), context, options);
 }
 
@@ -336,7 +349,7 @@ export function evaluateSchedule(
 /** When and at what odometer the service was last done, according to `option`. */
 function lastDone(
   option: StartOption | undefined,
-  values: ScheduleFormValues,
+  values: ScheduleFields,
   ctx: ScheduleFormContext,
 ): DuePoint {
   const { record } = ctx.lookup;
