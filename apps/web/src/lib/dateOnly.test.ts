@@ -4,8 +4,10 @@ import {
   apiDateToDateOnly,
   formatDateOnly,
   isValidDateOnly,
+  localInputToRfc3339,
   recordInstantToDateOnly,
   todayDateOnly,
+  toLocalInputValue,
 } from './dateOnly';
 
 const ZONES = ['America/Los_Angeles', 'Pacific/Auckland'];
@@ -75,5 +77,36 @@ describe('recordInstantToDateOnly', () => {
   ])('reads a typed instant as the local day in %s', (zone, iso, want) => {
     vi.stubEnv('TZ', zone);
     expect(recordInstantToDateOnly(iso)).toBe(want);
+  });
+});
+
+describe('toLocalInputValue', () => {
+  it.each([
+    ['America/New_York', '2026-10-26T21:00'],
+    ['Asia/Tokyo', '2026-10-27T10:00'],
+  ])('is the local date and time in %s', (zone, want) => {
+    vi.stubEnv('TZ', zone);
+    expect(toLocalInputValue(new Date('2026-10-27T01:00:00Z'))).toBe(want);
+  });
+});
+
+describe('localInputToRfc3339', () => {
+  it.each([
+    ['America/New_York', '2026-10-26T21:00', '2026-10-26T21:00:00-04:00'],
+    ['America/New_York', '2026-12-26T21:00', '2026-12-26T21:00:00-05:00'],
+    ['Asia/Kolkata', '2026-10-26T21:00', '2026-10-26T21:00:00+05:30'],
+  ])('in %s gives %s its offset', (zone, value, want) => {
+    vi.stubEnv('TZ', zone);
+    expect(localInputToRfc3339(value)).toBe(want);
+  });
+
+  it('keeps the typed day for a time skipped by daylight saving', () => {
+    vi.stubEnv('TZ', 'America/New_York');
+    expect(localInputToRfc3339('2026-03-08T02:30').slice(0, 10)).toBe('2026-03-08');
+  });
+
+  it('keeps seconds the input already has', () => {
+    vi.stubEnv('TZ', 'America/New_York');
+    expect(localInputToRfc3339('2026-10-26T21:00:45')).toBe('2026-10-26T21:00:45-04:00');
   });
 });

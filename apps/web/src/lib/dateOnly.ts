@@ -63,3 +63,24 @@ export function formatDateOnly(date: string): string {
     timeZone: 'UTC',
   });
 }
+
+/** `date` as a `datetime-local` input value, `YYYY-MM-DDTHH:MM` in the local zone. */
+export function toLocalInputValue(date: Date): string {
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${todayDateOnly(date)}T${hours}:${minutes}`;
+}
+
+/**
+ * A `datetime-local` value as RFC3339 with the local offset for that date. The
+ * typed text is kept, so its first ten characters stay the day the user chose
+ * even for a time that daylight saving skips.
+ */
+export function localInputToRfc3339(value: string): string {
+  const offset = -new Date(value).getTimezoneOffset();
+  const sign = offset < 0 ? '-' : '+';
+  const hours = String(Math.floor(Math.abs(offset) / 60)).padStart(2, '0');
+  const minutes = String(Math.abs(offset) % 60).padStart(2, '0');
+  const seconds = value.length === 'YYYY-MM-DDTHH:MM'.length ? ':00' : '';
+  return `${value}${seconds}${sign}${hours}:${minutes}`;
+}

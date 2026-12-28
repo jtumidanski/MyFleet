@@ -3,7 +3,15 @@
  * overdue predicates match the server's.
  */
 import { formatMileage } from '@myfleet/ui-components';
-import { addMonths, formatDateOnly, MS_PER_DAY, todayDateOnly, toUtcMillis } from './dateOnly';
+import type { MaintenanceSchedule } from '../types/models/maintenanceSchedule';
+import {
+  addMonths,
+  apiDateToDateOnly,
+  formatDateOnly,
+  MS_PER_DAY,
+  todayDateOnly,
+  toUtcMillis,
+} from './dateOnly';
 
 export type TrackBy = 'time' | 'mileage' | 'hybrid';
 
@@ -118,4 +126,87 @@ export function describeDuePoint(
   if (date !== undefined) points.push(`${date}${distance(daysAhead)}`);
   if (mileage !== undefined) points.push(`at ${mileage}${distance(milesAhead)}`);
   return `${label} ${points.join(' or ')}${suffix}`;
+}
+
+/**
+ * The instant a schedule next falls due on the time axis: the stored anchor,
+ * else the last completion plus the interval, keeping its time of day. This
+ * mirrors the server's `NextDue`.
+ */
+export function currentDueInstant(schedule: MaintenanceSchedule): string | undefined {
+  const { recurrenceType, oneTime, dueDate, lastCompletedDate, intervalMonths } =
+    schedule.attributes;
+  if (!tracksTime(recurrenceType as TrackBy)) return undefined;
+  if (dueDate) return dueDate;
+  if (oneTime || !lastCompletedDate) return undefined;
+  const day = addMonths(apiDateToDateOnly(lastCompletedDate), intervalMonths ?? 0);
+  return `${day}${lastCompletedDate.slice(day.length)}`;
+}
+
+/**
+ * Where a schedule stands due now, on the axes it tracks. A completion with no
+ * odometer reading counts from zero, as on the server.
+ */
+export function currentDuePoint(schedule: MaintenanceSchedule): DuePoint {
+  const {
+    recurrenceType,
+    oneTime,
+    dueMileage,
+    lastCompletedDate,
+    lastCompletedMileage,
+    intervalMiles,
+  } = schedule.attributes;
+  const due: DuePoint = {};
+
+  const instant = currentDueInstant(schedule);
+  if (instant !== undefined) {
+    due.date = apiDateToDateOnly(instant);
+  }
+  if (tracksMileage(recurrenceType as TrackBy)) {
+    const completed = Boolean(lastCompletedDate) || lastCompletedMileage !== undefined;
+    if (dueMileage) {
+      due.mileage = dueMileage;
+    } else if (!oneTime && completed) {
+      due.mileage = (lastCompletedMileage ?? 0) + (intervalMiles ?? 0);
+    }
+  }
+
+  return due;
+}
+
+/**
+ * The recurrence line answers "when is this due, and does it repeat".
+ *
+ * A one-time schedule has no interval to state, so it states its due point
+ * instead, reading `dueDate` / `dueMileage` directly rather than through
+ * `nextDue*`. That is deliberate: `nextDue*` is refreshed by the hourly recompute and can lag the
+ * anchor the user just chose.
+ */
+export function recurrenceLine(schedule: MaintenanceSchedule): string {
+  const { recurrenceType, intervalMonths, intervalMiles, oneTime, dueDate, dueMileage } =
+    schedule.attributes;
+
+  const parts: string[] = [];
+  if (oneTime) {
+    if (dueDate) parts.push(`due ${formatDateOnly(apiDateToDateOnly(dueDate))}`);
+    if (dueMileage) parts.push(`at ${dueMileage.toLocaleString()} miles`);
+  } else {
+    if (intervalMonths) {
+      parts.push(`every ${intervalMonths} month${intervalMonths === 1 ? '' : 's'}`);
+    }
+    if (intervalMiles) {
+      parts.push(`every ${intervalMiles.toLocaleString()} miles`);
+    }
+  }
+  return parts.length > 0 ? parts.join(' · ') : recurrenceType;
+}
+
+/** `recurrenceLine` as a sentence, for text that reads on after it. */
+export function recurrenceSentence(schedule: MaintenanceSchedule): string {
+  const { oneTime, active, dueDate, dueMileage } = schedule.attributes;
+  // Completing a one-time schedule clears its due point, which would leave the
+  // line with nothing but the recurrence type.
+  if (oneTime && !active && !dueDate && !dueMileage) return 'Completed one-time schedule.';
+  const line = recurrenceLine(schedule);
+  return `${line.charAt(0).toUpperCase()}${line.slice(1)}.`;
 }

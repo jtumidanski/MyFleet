@@ -1,6 +1,13 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type {
+  MaintenanceSchedule,
+  MaintenanceScheduleAttributes,
+} from '../types/models/maintenanceSchedule';
 import {
   assessDuePoint,
+  currentDueInstant,
+  currentDuePoint,
+  recurrenceSentence,
   describeDuePoint,
   dueFromLastDone,
   tracksMileage,
@@ -167,5 +174,103 @@ describe('describeDuePoint', () => {
     expect(describeDuePoint(due, assessDuePoint(due, NOW, 65328), 'Due')).toBe(
       'Due at 68,538 mi, 3,210 mi from now',
     );
+  });
+});
+
+function scheduleWith(attributes: Partial<MaintenanceScheduleAttributes>): MaintenanceSchedule {
+  return {
+    type: 'maintenanceSchedules',
+    id: 's1',
+    attributes: {
+      vehicleId: 'v1',
+      categoryId: 'c1',
+      recurrenceType: 'hybrid',
+      oneTime: false,
+      status: 'ok',
+      severity: 'informational',
+      active: true,
+      ...attributes,
+    },
+  };
+}
+
+describe('currentDuePoint', () => {
+  const done = {
+    intervalMonths: 6,
+    intervalMiles: 5000,
+    lastCompletedDate: '2026-06-01T15:30:00Z',
+    lastCompletedMileage: 60000,
+  };
+
+  it.each<[string, Partial<MaintenanceScheduleAttributes>, DuePoint]>([
+    ['arithmetic on both axes', done, { date: '2026-12-01', mileage: 65000 }],
+    [
+      'a date anchor beside mileage arithmetic',
+      { ...done, dueDate: '2027-03-01T00:00:00Z' },
+      { date: '2027-03-01', mileage: 65000 },
+    ],
+    [
+      'a mileage anchor beside date arithmetic',
+      { ...done, dueMileage: 70000 },
+      { date: '2026-12-01', mileage: 70000 },
+    ],
+    ['time only', { ...done, recurrenceType: 'time', dueMileage: 70000 }, { date: '2026-12-01' }],
+    [
+      'mileage only',
+      { ...done, recurrenceType: 'mileage', dueDate: '2027-03-01T00:00:00Z' },
+      { mileage: 65000 },
+    ],
+    ['never completed, no anchor', { intervalMonths: 6, intervalMiles: 5000 }, {}],
+    [
+      'completed with no odometer reading',
+      { ...done, lastCompletedMileage: undefined },
+      { date: '2026-12-01', mileage: 5000 },
+    ],
+    ['one-time with no anchor', { ...done, oneTime: true }, {}],
+    ['one-time with an anchor', { ...done, oneTime: true, dueMileage: 70000 }, { mileage: 70000 }],
+  ])('%s', (_name, attributes, want) => {
+    expect(currentDuePoint(scheduleWith(attributes))).toStrictEqual(want);
+  });
+});
+
+describe('currentDueInstant', () => {
+  it('keeps the time of day through the interval arithmetic', () => {
+    const schedule = scheduleWith({
+      recurrenceType: 'time',
+      intervalMonths: 6,
+      lastCompletedDate: '2026-06-01T15:30:00Z',
+    });
+    expect(currentDueInstant(schedule)).toBe('2026-12-01T15:30:00Z');
+  });
+
+  it('gives the stored anchor as it is', () => {
+    const schedule = scheduleWith({ dueDate: '2027-03-01T08:15:00Z' });
+    expect(currentDueInstant(schedule)).toBe('2027-03-01T08:15:00Z');
+  });
+
+  it('is undefined when time is not tracked', () => {
+    const schedule = scheduleWith({
+      recurrenceType: 'mileage',
+      dueDate: '2027-03-01T00:00:00Z',
+    });
+    expect(currentDueInstant(schedule)).toBeUndefined();
+  });
+});
+
+describe('recurrenceSentence', () => {
+  it.each<[string, Partial<MaintenanceScheduleAttributes>, string]>([
+    ['repeating', { recurrenceType: 'mileage', intervalMiles: 5000 }, 'Every 5,000 miles.'],
+    [
+      'completed one-time',
+      { recurrenceType: 'time', oneTime: true, active: false },
+      'Completed one-time schedule.',
+    ],
+    [
+      'deactivated one-time that still has its due point',
+      { recurrenceType: 'mileage', oneTime: true, active: false, dueMileage: 60000 },
+      'At 60,000 miles.',
+    ],
+  ])('%s', (_name, attributes, want) => {
+    expect(recurrenceSentence(scheduleWith(attributes))).toBe(want);
   });
 });

@@ -2,7 +2,12 @@ import { Button } from '../../../ui/button';
 import { SeverityChip } from './SeverityChip';
 import { cn } from '../../../../lib/utils';
 import { apiDateToDateOnly, formatDateOnly } from '../../../../lib/dateOnly';
-import { tracksMileage, tracksTime, type TrackBy } from '../../../../lib/maintenanceDue';
+import {
+  recurrenceLine,
+  tracksMileage,
+  tracksTime,
+  type TrackBy,
+} from '../../../../lib/maintenanceDue';
 import type { MaintenanceSchedule } from '../../../../types/models/maintenanceSchedule';
 
 interface ScheduleCardProps {
@@ -11,34 +16,6 @@ interface ScheduleCardProps {
   canWrite: boolean;
   onComplete: (schedule: MaintenanceSchedule) => void;
   onConvert: (schedule: MaintenanceSchedule) => void;
-}
-
-/**
- * The recurrence line answers "when is this due, and does it repeat".
- *
- * A one-time schedule has no interval to state, so it states its due point
- * instead — which is also the only place in the card where `dueDate` /
- * `dueMileage` are read directly rather than through `nextDue*`. That is
- * deliberate: `nextDue*` is refreshed by the hourly recompute and can lag the
- * anchor the user just chose.
- */
-function recurrenceLine(schedule: MaintenanceSchedule): string {
-  const { recurrenceType, intervalMonths, intervalMiles, oneTime, dueDate, dueMileage } =
-    schedule.attributes;
-
-  const parts: string[] = [];
-  if (oneTime) {
-    if (dueDate) parts.push(`due ${formatDateOnly(apiDateToDateOnly(dueDate))}`);
-    if (dueMileage) parts.push(`at ${dueMileage.toLocaleString()} miles`);
-  } else {
-    if (intervalMonths) {
-      parts.push(`every ${intervalMonths} month${intervalMonths === 1 ? '' : 's'}`);
-    }
-    if (intervalMiles) {
-      parts.push(`every ${intervalMiles.toLocaleString()} miles`);
-    }
-  }
-  return parts.length > 0 ? parts.join(' · ') : recurrenceType;
 }
 
 /** How the API encodes an unset date: Go's zero time. */
