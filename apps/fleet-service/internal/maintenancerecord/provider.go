@@ -13,7 +13,8 @@ var ErrNotFound = errors.New("maintenance record not found")
 // Provider is the read-only interface for maintenance record data access.
 type Provider interface {
 	GetByID(id string) (Model, error)
-	// ListByVehicle returns a page of a vehicle's records, newest first.
+	// ListByVehicle returns a page of a vehicle's records, newest first. Ties on
+	// performed_at break on created_at then id, so paging is stable.
 	//
 	// categoryIDs is a three-state filter (design D3):
 	//   nil            → no filter
@@ -64,7 +65,7 @@ func (p *dbProvider) ListByVehicle(vehicleID string, categoryIDs []string, page 
 	}
 
 	var es []Entity
-	if err := find.Order("performed_at desc").Offset(page.Offset()).Limit(page.Size).
+	if err := find.Order("performed_at desc, created_at desc, id desc").Offset(page.Offset()).Limit(page.Size).
 		Find(&es).Error; err != nil {
 		return nil, 0, err
 	}

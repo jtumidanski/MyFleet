@@ -3,9 +3,11 @@ package maintenancerecord
 import (
 	"context"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/sirupsen/logrus"
 	"gorm.io/gorm"
 
@@ -42,9 +44,20 @@ type DocumentValidator interface {
 	ValidateOwnership(ctx context.Context, fleetID string, mediaIDs []string) error
 }
 
+// intersectCategory narrows the kind filter's result to the single category id.
+// A nil kindIDs means no kind filter, so id stands alone. No match returns an
+// empty slice, never nil: nil would list every record.
+func intersectCategory(kindIDs []string, id string) []string {
+	if kindIDs == nil || slices.Contains(kindIDs, id) {
+		return []string{id}
+	}
+	return []string{}
+}
+
 // InitializeRoutes wires the JWT-protected maintenance record endpoints.
 // vehicleAccessor resolves the owning vehicle's fleetID for authz;
-// categoryAccessor backs the ?kind= filter; docs validates attachment
+// categoryAccessor backs the list's ?kind= filter, which ?categoryId= narrows
+// further; docs validates attachment
 // ownership on create and on attach, and may be nil.
 func InitializeRoutes(
 	log logrus.FieldLogger,
@@ -56,7 +69,8 @@ func InitializeRoutes(
 ) func(chi.Router) {
 	proc := NewProcessor(log, NewProvider(db), NewAdministrator(db, ledger))
 	return func(r chi.Router) {
-		// GET /vehicles/{id}/maintenance-records — list (paged, newest first).
+		// GET /vehicles/{id}/maintenance-records — list (paged, newest first),
+		// optionally filtered by ?kind= and ?categoryId=.
 		r.Get("/vehicles/{id}/maintenance-records", func(w http.ResponseWriter, req *http.Request) {
 			identity := auth.IdentityFromContext(req.Context())
 			vehicleID := chi.URLParam(req, "id")
@@ -90,6 +104,17 @@ func InitializeRoutes(
 				if categoryIDs == nil {
 					categoryIDs = []string{}
 				}
+			}
+
+			// Has, not a non-empty check: `?categoryId=` is malformed and must not
+			// silently list everything.
+			if q := req.URL.Query(); q.Has("categoryId") {
+				id, err := uuid.Parse(q.Get("categoryId"))
+				if err != nil {
+					server.WriteError(w, server.ErrValidation)
+					return
+				}
+				categoryIDs = intersectCategory(categoryIDs, id.String())
 			}
 
 			page := server.ParsePage(req)

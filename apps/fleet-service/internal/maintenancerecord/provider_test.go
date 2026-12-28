@@ -198,3 +198,38 @@ func TestListByVehicle_attachesEachRecordsOwnDocuments(t *testing.T) {
 		}
 	}
 }
+
+// Records sharing a performed_at must page in a fixed order (created_at desc,
+// then id desc), or a row can repeat or vanish between pages.
+func TestListByVehicle_tiesAreStable(t *testing.T) {
+	db := newTestDB(t)
+	a := NewAdministrator(db, mileage.NewAdministrator(db))
+	older1 := insertRecord(t, a, "v1", "c1", 1, 0)
+	older2 := insertRecord(t, a, "v1", "c1", 1, 0)
+	newer := insertRecord(t, a, "v1", "c1", 1, 0)
+
+	createdAt := time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC)
+	for id, at := range map[string]time.Time{
+		older1: createdAt,
+		older2: createdAt,
+		newer:  createdAt.Add(time.Hour),
+	} {
+		if err := db.Exec("UPDATE fleet.maintenance_records SET created_at = ? WHERE id = ?", at, id).Error; err != nil {
+			t.Fatalf("set created_at: %v", err)
+		}
+	}
+
+	want := []string{newer, max(older1, older2), min(older1, older2)}
+	for i, wantID := range want {
+		ms, total, err := NewProvider(db).ListByVehicle("v1", nil, server.Page{Number: i + 1, Size: 1})
+		if err != nil {
+			t.Fatalf("ListByVehicle: %v", err)
+		}
+		if total != 3 || len(ms) != 1 {
+			t.Fatalf("page %d: len=%d total=%d, want 1/3", i+1, len(ms), total)
+		}
+		if ms[0].ID() != wantID {
+			t.Fatalf("page %d: id = %s, want %s", i+1, ms[0].ID(), wantID)
+		}
+	}
+}
