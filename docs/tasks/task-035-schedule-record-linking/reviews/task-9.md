@@ -76,3 +76,30 @@ The harness comment at `DeleteScheduleDialog.test.tsx:42-43` says an opener "out
 
 1. Layout at the 210 px card width and the visual focus outline on the region: no browser. `flex-wrap` means the row wraps rather than overflows.
 2. Test, build and lint results: not rerun by instruction; taken from the implementer report.
+
+## Fix round 1 re-review
+
+Verdict: APPROVED
+
+Range: `f57624b..aee85fa` (4 files). Static reading only: no tests, build or lint, because a gate was running. Test results are the implementer's.
+
+`$D` is `apps/web/src/components/features/vehicles/dialogs`.
+
+| Item | Result | Evidence |
+|---|---|---|
+| 1. Delete dialog focus | PASS | `$D/DeleteScheduleDialog.tsx` `onOpenAutoFocus` records the opener; `onCloseAutoFocus` picks `returnFocusRef` after a delete, else the opener, if connected |
+| 2. Redirect is success-only | PASS | `$D/DeleteScheduleDialog.test.tsx` Cancel/Escape cases assert the opener has focus and the section does not; the success case asserts the section, although the opener stays connected |
+| 3. Edit dialog needed no change | PASS, claim correct | see below |
+| 4. Add test timeout | PASS | `$D/AddScheduleDialog.test.tsx:99` adds `{ timeout: 15_000 }` to the file's only describe; the diff changes no assertion |
+
+Item 1 ordering, read from the installed Radix source:
+- `AlertDialogContent` composes the caller's `onOpenAutoFocus` before its own, which focuses Cancel, so `document.activeElement` is still the opener.
+- `DialogContentModal` composes the caller's `onCloseAutoFocus` first and skips its own `triggerRef` focus once default is prevented.
+- Conditional unmount (`VehicleDetailPage.tsx:321-337`): `FocusScope` dispatches the close event from a `setTimeout` after unmount. The handler reads only refs, so it needs no rerender. The test harness also mounts conditionally.
+- A disconnected target falls through to Radix's previous behavior (body), so nothing is worse than before.
+
+Item 3: **the first-round finding was wrong about `EditScheduleDialog`.** It uses `DialogContent` from `components/ui/dialog.tsx` (`EditScheduleDialog.tsx:3,48`) and passes no autofocus props. That primitive captures the opener in `onOpenAutoFocus` and focuses it in `onCloseAutoFocus` unless a consumer prevented default. The gap existed only for `AlertDialog`, so only the delete dialog had it. The new Edit tests cover Cancel, Escape and save from a real opener; the implementer reports all three fail when that restore is disabled.
+
+The statement in finding 1 that `EditScheduleDialog` (success and cancel) shared the gap is retracted. Findings 1 and 2 are resolved.
+
+No new defects. Not evaluable: test, build and lint results (not rerun).

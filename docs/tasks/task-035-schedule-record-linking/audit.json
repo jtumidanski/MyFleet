@@ -1,0 +1,384 @@
+{
+  "service": "fleet-service",
+  "path": "apps/fleet-service",
+  "date": "2026-12-28",
+  "build": "pass",
+  "testsPassed": 733,
+  "testsFailed": 0,
+  "overallStatus": "pass",
+  "domains": [
+    {
+      "name": "maintenancerecord",
+      "type": "domain",
+      "checks": [
+        {
+          "id": "DOM-01",
+          "name": "builder.go exists",
+          "status": "pass",
+          "evidence": "maintenancerecord/builder.go:15,37"
+        },
+        {
+          "id": "DOM-02",
+          "name": "ToEntity()",
+          "status": "pass",
+          "evidence": "maintenancerecord/entity.go:128"
+        },
+        {
+          "id": "DOM-03",
+          "name": "Make(Entity)",
+          "status": "pass",
+          "evidence": "maintenancerecord/entity.go:104 (documented child-slice form)"
+        },
+        {
+          "id": "DOM-04",
+          "name": "Transform",
+          "status": "pass",
+          "evidence": "maintenancerecord/rest.go:26"
+        },
+        {
+          "id": "DOM-05",
+          "name": "TransformSlice",
+          "status": "pass",
+          "evidence": "maintenancerecord/rest.go:47; used at maintenancerecord/resource.go:140"
+        },
+        {
+          "id": "DOM-06",
+          "name": "FieldLogger",
+          "status": "pass",
+          "evidence": "maintenancerecord/processor.go:21"
+        },
+        {
+          "id": "DOM-07",
+          "name": "Logger threaded",
+          "status": "pass",
+          "evidence": "maintenancerecord/resource.go:65,74; zero StandardLogger matches"
+        },
+        {
+          "id": "DOM-08",
+          "name": "RegisterInputHandler",
+          "status": "pass",
+          "evidence": "maintenancerecord/resource.go:146,286,401"
+        },
+        {
+          "id": "DOM-09",
+          "name": "server.WriteError",
+          "status": "pass",
+          "evidence": "maintenancerecord/resource.go:177,258; WriteHeader only for 204 at :390,:489"
+        },
+        {
+          "id": "DOM-10",
+          "name": "Provider contract",
+          "status": "pass",
+          "evidence": "maintenancerecord/provider.go:14,33,38"
+        },
+        {
+          "id": "DOM-11",
+          "name": "No os.Getenv",
+          "status": "pass",
+          "evidence": "zero `os.Getenv` matches in maintenancerecord/resource.go"
+        },
+        {
+          "id": "DOM-12",
+          "name": "No cross-domain logic in handlers",
+          "status": "pass",
+          "evidence": "maintenancerecord/resource.go:244-254 calls only its processor; advance is injected (processor.go:51-59)"
+        },
+        {
+          "id": "DOM-13",
+          "name": "No provider calls in handlers",
+          "status": "pass",
+          "evidence": "only NewProvider use is wiring at maintenancerecord/resource.go:74"
+        },
+        {
+          "id": "DOM-14",
+          "name": "No entity writes in handlers",
+          "status": "pass",
+          "evidence": "zero `db.Create/Save/Delete` matches in maintenancerecord/resource.go"
+        },
+        {
+          "id": "DOM-15",
+          "name": "administrator.go",
+          "status": "pass",
+          "evidence": "maintenancerecord/administrator.go:17,75"
+        },
+        {
+          "id": "DOM-16",
+          "name": "Sentinels",
+          "status": "pass",
+          "evidence": "maintenancerecord/advance.go:102; maintenancerecord/processor.go:29-30"
+        },
+        {
+          "id": "DOM-17",
+          "name": "Literal resource type",
+          "status": "pass",
+          "evidence": "maintenancerecord/rest.go:28"
+        },
+        {
+          "id": "DOM-18",
+          "name": "Narrow input structs",
+          "status": "pass",
+          "evidence": "maintenancerecord/resource.go:146-156 (unexported inline struct, no envelope nesting)"
+        },
+        {
+          "id": "DOM-19",
+          "name": "Logic-layer tests",
+          "status": "pass",
+          "evidence": "maintenancerecord/advance_test.go:69-178; maintenancerecord/processor_test.go:28"
+        }
+      ]
+    },
+    {
+      "name": "maintenanceschedule",
+      "type": "domain",
+      "checks": [
+        {
+          "id": "DOM-01",
+          "name": "builder.go exists",
+          "status": "pass",
+          "evidence": "maintenanceschedule/builder.go:28,105 (validate at :63-98)"
+        },
+        {
+          "id": "DOM-02",
+          "name": "ToEntity()",
+          "status": "pass",
+          "evidence": "maintenanceschedule/entity.go:78"
+        },
+        {
+          "id": "DOM-03",
+          "name": "Make(Entity)",
+          "status": "pass",
+          "evidence": "maintenanceschedule/entity.go:44"
+        },
+        {
+          "id": "DOM-04",
+          "name": "Transform",
+          "status": "pass",
+          "evidence": "maintenanceschedule/rest.go:49"
+        },
+        {
+          "id": "DOM-05",
+          "name": "TransformSlice",
+          "status": "pass",
+          "evidence": "maintenanceschedule/rest.go:80; used at maintenanceschedule/resource.go:54"
+        },
+        {
+          "id": "DOM-06",
+          "name": "FieldLogger",
+          "status": "pass",
+          "evidence": "maintenanceschedule/processor.go:41"
+        },
+        {
+          "id": "DOM-07",
+          "name": "Logger threaded",
+          "status": "pass",
+          "evidence": "maintenanceschedule/resource.go:30-31; zero StandardLogger matches"
+        },
+        {
+          "id": "DOM-08",
+          "name": "RegisterInputHandler",
+          "status": "pass",
+          "evidence": "maintenanceschedule/resource.go:60,137,248"
+        },
+        {
+          "id": "DOM-09",
+          "name": "server.WriteError",
+          "status": "pass",
+          "evidence": "maintenanceschedule/resource.go:217,308; WriteHeader only for 204 at :244"
+        },
+        {
+          "id": "DOM-10",
+          "name": "Provider contract",
+          "status": "pass",
+          "evidence": "maintenanceschedule/provider.go:24,41,46"
+        },
+        {
+          "id": "DOM-11",
+          "name": "No os.Getenv",
+          "status": "pass",
+          "evidence": "zero `os.Getenv` matches in maintenanceschedule/resource.go"
+        },
+        {
+          "id": "DOM-12",
+          "name": "No cross-domain logic in handlers",
+          "status": "pass",
+          "evidence": "maintenanceschedule/resource.go:296 delegates to CompletionDeps"
+        },
+        {
+          "id": "DOM-13",
+          "name": "No provider calls in handlers",
+          "status": "pass",
+          "evidence": "only NewProvider use is wiring at maintenanceschedule/resource.go:31,332"
+        },
+        {
+          "id": "DOM-14",
+          "name": "No entity writes in handlers",
+          "status": "pass",
+          "evidence": "zero `db.Create/Save/Delete` matches in maintenanceschedule/resource.go"
+        },
+        {
+          "id": "DOM-15",
+          "name": "administrator.go",
+          "status": "pass",
+          "evidence": "maintenanceschedule/administrator.go:24,54"
+        },
+        {
+          "id": "DOM-16",
+          "name": "Sentinels",
+          "status": "pass",
+          "evidence": "maintenanceschedule/processor.go:58-59, UpdateLocked mapping after :95; administrator.go:136-160 (ErrValidation)"
+        },
+        {
+          "id": "DOM-17",
+          "name": "Literal resource type",
+          "status": "pass",
+          "evidence": "maintenanceschedule/rest.go:76"
+        },
+        {
+          "id": "DOM-18",
+          "name": "Narrow input structs",
+          "status": "pass",
+          "evidence": "maintenanceschedule/resource.go:60,137,248 (unexported inline structs)"
+        },
+        {
+          "id": "DOM-19",
+          "name": "Logic-layer tests",
+          "status": "pass",
+          "evidence": "maintenanceschedule/eligibility_test.go; record_link_test.go:174-427; processor_update_test.go:185-204; rest_test.go:121"
+        }
+      ]
+    },
+    {
+      "name": "mileage",
+      "type": "domain",
+      "checks": [
+        {
+          "id": "DOM-01",
+          "name": "builder.go exists",
+          "status": "pass",
+          "evidence": "mileage/builder.go:13,26 (bare Build is correct)"
+        },
+        {
+          "id": "DOM-02",
+          "name": "ToEntity()",
+          "status": "pass",
+          "evidence": "mileage/entity.go:42"
+        },
+        {
+          "id": "DOM-03",
+          "name": "Make(Entity)",
+          "status": "pass",
+          "evidence": "mileage/entity.go:28"
+        },
+        {
+          "id": "DOM-04",
+          "name": "Transform",
+          "status": "pass",
+          "evidence": "mileage/rest.go:18"
+        },
+        {
+          "id": "DOM-05",
+          "name": "TransformSlice",
+          "status": "pass",
+          "evidence": "mileage/rest.go:36; used at mileage/resource.go:99"
+        },
+        {
+          "id": "DOM-06",
+          "name": "FieldLogger",
+          "status": "pass",
+          "evidence": "mileage/processor.go:20"
+        },
+        {
+          "id": "DOM-07",
+          "name": "Logger threaded",
+          "status": "pass",
+          "evidence": "mileage/resource.go:48-49; zero StandardLogger matches"
+        },
+        {
+          "id": "DOM-08",
+          "name": "RegisterInputHandler",
+          "status": "pass",
+          "evidence": "mileage/resource.go:105"
+        },
+        {
+          "id": "DOM-09",
+          "name": "server.WriteError",
+          "status": "pass",
+          "evidence": "mileage/resource.go:95,151"
+        },
+        {
+          "id": "DOM-10",
+          "name": "Provider contract",
+          "status": "pass",
+          "evidence": "mileage/provider.go:19,28; no single-record fetch"
+        },
+        {
+          "id": "DOM-11",
+          "name": "No os.Getenv",
+          "status": "pass",
+          "evidence": "zero `os.Getenv` matches in mileage/resource.go"
+        },
+        {
+          "id": "DOM-12",
+          "name": "No cross-domain logic in handlers",
+          "status": "pass",
+          "evidence": "mileage/resource.go:105-151 (unchanged)"
+        },
+        {
+          "id": "DOM-13",
+          "name": "No provider calls in handlers",
+          "status": "pass",
+          "evidence": "only NewProvider use is wiring at mileage/resource.go:49"
+        },
+        {
+          "id": "DOM-14",
+          "name": "No entity writes in handlers",
+          "status": "pass",
+          "evidence": "zero `db.Create/Save/Delete` matches in mileage/resource.go"
+        },
+        {
+          "id": "DOM-15",
+          "name": "administrator.go",
+          "status": "pass",
+          "evidence": "mileage/administrator.go:14,27"
+        },
+        {
+          "id": "DOM-16",
+          "name": "Sentinels",
+          "status": "pass",
+          "evidence": "mileage/administrator.go:45; mileage/resource.go:129"
+        },
+        {
+          "id": "DOM-17",
+          "name": "Literal resource type",
+          "status": "pass",
+          "evidence": "mileage/rest.go:20"
+        },
+        {
+          "id": "DOM-18",
+          "name": "Narrow input structs",
+          "status": "pass",
+          "evidence": "mileage/resource.go:105"
+        },
+        {
+          "id": "DOM-19",
+          "name": "Logic-layer tests",
+          "status": "pass",
+          "evidence": "mileage/administrator_test.go:63-116; provider_test.go; resource_test.go"
+        }
+      ]
+    }
+  ],
+  "blocking": [],
+  "nonBlocking": [
+    "maintenancerecord/resource.go:257 \u2014 422 refusal logged as error: leave",
+    "maintenancerecord/resource.go:253 \u2014 no test asserts TraceID is passed on: leave",
+    "maintenanceschedule/concurrency_postgres_test.go:216 \u2014 assertOneCompletion does not count mileage rows: fix before merge",
+    "maintenanceschedule/concurrency_postgres_test.go:208 \u2014 non-blocking second op reports only the lock timeout: leave",
+    "PATCH judges status against an odometer read before the lock (maintenanceschedule/resource.go:159,180). A concurrent log can leave stored status stale until the hourly recompute.",
+    "RecomputeTx reads and writes without the row lock (maintenanceschedule/administrator.go:254), so it can overwrite next_due_* just after a completion. Pre-existing and self-healing; eligibility does not read those columns.",
+    "Events from the log path carry vehicle and category ids in the caller's letter case (completion_db.go:110-118). No consumer compares them today."
+  ],
+  "notEvaluable": [
+    "Postgres tests skipped without FLEET_TEST_POSTGRES_DSN"
+  ]
+}
