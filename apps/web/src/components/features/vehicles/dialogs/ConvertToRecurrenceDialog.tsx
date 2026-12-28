@@ -12,7 +12,10 @@ import {
   useMaintenanceSchedules,
   useUpdateMaintenanceSchedule,
 } from '../../../../lib/hooks/api/maintenance';
+import { apiDateToDateOnly, formatDateOnly } from '../../../../lib/dateOnly';
 import {
+  TRACK_BY_LABEL,
+  TRACK_BY_OPTIONS,
   convertToRecurrenceSchema,
   type ConvertToRecurrenceFormInput,
 } from '../../../../lib/schemas/maintenanceSchedule';
@@ -74,7 +77,7 @@ export function ConvertToRecurrenceDialog({
   const fresh = schedules?.find((s) => s.id === schedule.id) ?? schedule;
   const { lastCompletedDate, lastCompletedMileage } = fresh.attributes;
   const anchorParts = [
-    lastCompletedDate ? new Date(lastCompletedDate).toLocaleDateString() : null,
+    lastCompletedDate ? formatDateOnly(apiDateToDateOnly(lastCompletedDate)) : null,
     lastCompletedMileage ? `${lastCompletedMileage.toLocaleString()} miles` : null,
   ].filter(Boolean);
 
@@ -126,17 +129,19 @@ export function ConvertToRecurrenceDialog({
               name="recurrenceType"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>Recurrence Type</FormLabel>
+                  <FormLabel>{TRACK_BY_LABEL}</FormLabel>
                   <Select onValueChange={field.onChange} value={field.value}>
                     <FormControl>
                       <SelectTrigger>
-                        <SelectValue placeholder="Select recurrence type" />
+                        <SelectValue placeholder="Choose what to track by" />
                       </SelectTrigger>
                     </FormControl>
                     <SelectContent>
-                      <SelectItem value="time">Time-based</SelectItem>
-                      <SelectItem value="mileage">Mileage-based</SelectItem>
-                      <SelectItem value="hybrid">Hybrid (time + mileage)</SelectItem>
+                      {TRACK_BY_OPTIONS.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                          {option.label}
+                        </SelectItem>
+                      ))}
                     </SelectContent>
                   </Select>
                   <FormMessage />

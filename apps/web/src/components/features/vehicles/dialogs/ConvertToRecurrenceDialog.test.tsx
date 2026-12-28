@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -59,6 +59,10 @@ beforeEach(() => {
   toastError.mockReset();
 });
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe('ConvertToRecurrenceDialog', () => {
   it('shows the category read-only and states the completion anchor', () => {
     renderDialog();
@@ -67,6 +71,25 @@ describe('ConvertToRecurrenceDialog', () => {
     expect(screen.getByText(/42,000/)).toBeInTheDocument();
     // No category input: the category is fixed.
     expect(screen.queryByRole('combobox', { name: /category/i })).not.toBeInTheDocument();
+  });
+
+  it('asks what to track by, in the shared vocabulary', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await user.click(screen.getByRole('combobox', { name: 'Track by' }));
+    expect(screen.getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Time',
+      'Mileage',
+      'Whichever comes first',
+    ]);
+  });
+
+  // The API sends calendar dates as UTC midnight, which is the previous day in
+  // any zone west of Greenwich.
+  it('states the completion date on its own day west of UTC', () => {
+    vi.stubEnv('TZ', 'America/Los_Angeles');
+    renderDialog();
+    expect(screen.getByText(/Jun 1, 2026/)).toBeInTheDocument();
   });
 
   it('issues exactly one PATCH clearing the anchor and reactivating the schedule', async () => {
@@ -116,7 +139,7 @@ describe('ConvertToRecurrenceDialog', () => {
     renderDialog();
     await user.click(screen.getByRole('button', { name: /set up recurrence/i }));
     await waitFor(() =>
-      expect(screen.getByText(/interval months is required/i)).toBeInTheDocument(),
+      expect(screen.getByText(/enter how many months between services/i)).toBeInTheDocument(),
     );
     await expectNoCall(
       vi.mocked(maintenanceScheduleService.patch),

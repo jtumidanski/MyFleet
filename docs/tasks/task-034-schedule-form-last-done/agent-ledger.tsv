@@ -1,0 +1,36 @@
+ts	kind	unit	agent_type	model	turns	tool_calls	tool_result_bytes	return_bytes	status	commit	verdict	caused_fix	artifact	context_tokens
+2026-12-28T16:19:54Z	agent	Task 1	task-implementer	sonnet	-	-	-	-	DONE	2387877	-	-	-	-
+2026-12-28T16:20:35Z	agent	Task 1	task-reviewer	sonnet	-	-	-	-	DONE	-	APPROVED_WITH_FINDINGS	no	docs/tasks/task-034-schedule-form-last-done/reviews/task-1.md	-
+2026-12-28T16:23:57Z	agent	Task 1	task-verifier	haiku	-	-	-	-	PASS	2387877	-	-	-	-
+2026-12-28T16:25:22Z	agent	Task 2	task-implementer	sonnet	-	-	-	-	DONE	7221d5f	-	-	-	-
+2026-12-28T16:26:21Z	agent	Task 2	task-reviewer	sonnet	-	-	-	-	DONE	-	APPROVED_WITH_FINDINGS	no	docs/tasks/task-034-schedule-form-last-done/reviews/task-2.md	-
+2026-12-28T16:26:41Z	agent	Task 2	task-verifier	haiku	-	-	-	-	PASS	7221d5f	-	-	-	-
+2026-12-28T16:28:06Z	agent	Task 3	task-implementer	sonnet	-	-	-	-	DONE	dd90136	-	-	-	-
+2026-12-28T16:28:47Z	agent	Task 3	task-reviewer	sonnet	-	-	-	-	DONE	-	APPROVED_WITH_FINDINGS	no	docs/tasks/task-034-schedule-form-last-done/reviews/task-3.md	-
+2026-12-28T16:29:26Z	agent	Task 3	task-verifier	haiku	-	-	-	-	PASS	dd90136	-	-	-	-
+2026-12-28T16:31:53Z	agent	Task 4	task-implementer	sonnet	-	-	-	-	DONE	7fc3f27	-	-	-	-
+2026-12-28T16:33:02Z	agent	Task 4	task-reviewer	sonnet	-	-	-	-	DONE	-	APPROVED_WITH_FINDINGS	no	docs/tasks/task-034-schedule-form-last-done/reviews/task-4.md	-
+2026-12-28T16:33:38Z	agent	Task 4	task-verifier	haiku	-	-	-	-	FAIL	7fc3f27	-	-	-	-
+2026-12-28T16:34:24Z	agent	Task 4 fix 1	task-implementer	sonnet	-	-	-	-	DONE	34eb803	-	-	-	-
+2026-12-28T16:34:44Z	agent	Task 4 fix 1	task-reviewer	sonnet	-	-	-	-	DONE	-	APPROVED	no	docs/tasks/task-034-schedule-form-last-done/reviews/task-4-fix-1.md	-
+2026-12-28T16:35:49Z	agent	Task 4 fix 1	task-verifier	haiku	-	-	-	-	PASS	34eb803	-	-	-	-
+2026-12-28T16:35:50Z	handoff	Tasks 5-8	controller	-	-	-	-	-	HANDOFF	34eb803	-	-	-	-
+2026-12-28T16:37:50Z	agent	Task 5	task-implementer	sonnet	-	-	-	-	DONE_WITH_CONCERNS	5970dba	-	-	-	-
+2026-12-28T16:38:50Z	agent	Task 5	task-reviewer	sonnet	-	-	-	-	DONE	-	APPROVED_WITH_FINDINGS	no	docs/tasks/task-034-schedule-form-last-done/reviews/task-5.md	-
+2026-12-28T16:39:29Z	agent	Task 5	task-verifier	haiku	-	-	-	-	PASS	5970dba	-	-	-	-
+2026-12-28T16:44:43Z	agent	Task 6	task-implementer	sonnet	-	-	-	-	DONE_WITH_CONCERNS	d9279bb	-	-	-	-
+2026-12-28T16:45:53Z	agent	Task 6	task-verifier	haiku	-	-	-	-	PASS	d9279bb	-	-	-	-
+2026-12-28T16:46:50Z	agent	Task 6	task-reviewer	sonnet	-	-	-	-	DONE	-	APPROVED_WITH_FINDINGS	no	docs/tasks/task-034-schedule-form-last-done/reviews/task-6.md	-
+2026-12-28T16:48:49Z	agent	Task 7	task-implementer	sonnet	-	-	-	-	DONE	2afd397	-	-	-	-
+2026-12-28T16:50:13Z	agent	Task 7	task-verifier	haiku	-	-	-	-	PASS	2afd397	-	-	-	-
+2026-12-28T16:50:49Z	agent	Task 7	task-reviewer	sonnet	-	-	-	-	DONE	-	APPROVED	no	docs/tasks/task-034-schedule-form-last-done/reviews/task-7.md	-
+2026-12-28T16:53:57Z	agent	Whole branch	backend-guidelines-reviewer	sonnet	-	-	-	-	DONE	-	APPROVED_WITH_FINDINGS	yes	docs/tasks/task-034-schedule-form-last-done/audit.md	-
+2026-12-28T16:53:57Z	agent	Whole branch	plan-adherence-reviewer	sonnet	-	-	-	-	DONE	-	APPROVED_WITH_FINDINGS	yes	docs/tasks/task-034-schedule-form-last-done/audit.md	-
+2026-12-28T16:54:45Z	agent	Whole branch	frontend-guidelines-reviewer	sonnet	-	-	-	-	DONE	-	CHANGES_REQUIRED	yes	docs/tasks/task-034-schedule-form-last-done/audit.md	-
+2026-12-28T16:58:51Z	agent	Final fix wave	task-implementer	sonnet	-	-	-	-	DONE	0e58148	-	-	-	-
+2026-12-28T17:00:23Z	agent	Final fix wave	task-reviewer	sonnet	-	-	-	-	DONE	-	CHANGES_REQUIRED	yes	docs/tasks/task-034-schedule-form-last-done/reviews/final-fix.md	-
+2026-12-28T17:02:48Z	agent	Final fix wave (flagless)	task-verifier	haiku	-	-	-	-	PASS	0e58148	-	-	-	-
+2026-12-28T17:04:30Z	agent	Final fix 2	task-implementer	sonnet	-	-	-	-	DONE	257d288	-	-	-	-
+2026-12-28T17:05:50Z	agent	Final fix 2	task-reviewer	sonnet	-	-	-	-	DONE	-	APPROVED	no	docs/tasks/task-034-schedule-form-last-done/reviews/final-fix-2.md	-
+2026-12-28T17:05:50Z	agent	Final fix 2 (flagless)	task-verifier	haiku	-	-	-	-	FAIL	257d288	-	-	-	-
+2026-12-28T17:07:31Z	agent	Whole branch (flagless)	task-verifier	haiku	-	-	-	-	PASS	07670cd	-	-	-	-

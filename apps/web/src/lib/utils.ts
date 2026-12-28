@@ -9,3 +9,8 @@ import { twMerge } from 'tailwind-merge';
 export function cn(...inputs: ClassValue[]): string {
   return twMerge(clsx(inputs));
 }
+
+/** A number input's value; undefined, never NaN, when empty or unparsable. */
+export function inputNumber(input: HTMLInputElement): number | undefined {
+  return Number.isNaN(input.valueAsNumber) ? undefined : input.valueAsNumber;
+}

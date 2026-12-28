@@ -356,3 +356,51 @@ func TestNextDue_oneTimeWithoutAnchorIsZero(t *testing.T) {
 		t.Fatalf("an unanchored one-time time axis reads as %s, want overdue", got)
 	}
 }
+
+// The web form previews the next due date with the same month arithmetic;
+// apps/web/src/lib/dateOnly.test.ts holds this same table. Change both together.
+func TestNextDue_monthEndVectors(t *testing.T) {
+	date := func(y int, m time.Month, d int) time.Time {
+		return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+	}
+	cases := []struct {
+		start  time.Time
+		months int
+		want   time.Time
+	}{
+		{date(2027, time.January, 31), 1, date(2027, time.March, 3)},
+		{date(2028, time.January, 31), 1, date(2028, time.March, 2)},
+		{date(2026, time.August, 31), 6, date(2027, time.March, 3)},
+		{date(2028, time.February, 29), 12, date(2029, time.March, 1)},
+		{date(2026, time.December, 15), 1, date(2027, time.January, 15)},
+	}
+	for _, c := range cases {
+		got, _ := NextDue(Schedule{RecurrenceType: "time", IntervalMonths: c.months, LastCompletedDate: c.start})
+		if !got.Equal(c.want) {
+			t.Errorf("%s + %d months = %s, want %s",
+				c.start.Format(time.DateOnly), c.months, got.Format(time.DateOnly), c.want.Format(time.DateOnly))
+		}
+	}
+}
+
+// PRD acceptance criterion 1. A new schedule has no completion point; its due
+// point is stored as the anchor and copied to next-due.
+func TestNewMileageScheduleShortOfItsDuePointIsOK(t *testing.T) {
+	m, err := NewBuilder().
+		SetVehicleID("v1").
+		SetCategoryID("c1").
+		SetRecurrenceType("mileage").
+		SetIntervalMiles(5000).
+		SetDuePoint(time.Time{}, 68538).
+		SetCurrentMileage(65328).
+		Build()
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if m.NextDueMileage() != 68538 {
+		t.Fatalf("next_due_mileage = %d, want 68538", m.NextDueMileage())
+	}
+	if got := DueState(m.AsSchedule(), base, 65328, DefaultThresholds); got != "ok" || m.Status() != "ok" {
+		t.Fatalf("due state = %s, stored status = %s, want ok", got, m.Status())
+	}
+}

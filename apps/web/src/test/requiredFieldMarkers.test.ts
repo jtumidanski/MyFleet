@@ -58,15 +58,20 @@ const EXPECTED: Record<string, Record<string, Expectation>> = {
     categoryId: true,
     kind: true,
     recurrenceType: true,
-    // Deviation (FR-19): required only for some recurrence types. Bound to the
-    // same booleans that decide whether the field renders at all, so the
-    // schema's superRefine, the visibility rule and the marker are one rule.
-    intervalMonths: 'showMonths',
-    intervalMiles: 'showMiles',
-    // Same deviation: the due point is required on whichever axes the schedule
-    // covers, for both kinds.
-    dueDate: 'showMonths',
-    dueMileage: 'showMiles',
+    // Deviation (FR-19): required only for some recurrence types and starting
+    // points. Bound to visibleFields, the one rule for rendering, markers, and
+    // pruning.
+    intervalMonths: 'visible.intervalMonths',
+    intervalMiles: 'visible.intervalMiles',
+    dueDate: 'visible.dueDate',
+    dueMileage: 'visible.dueMileage',
+  },
+  'components/features/vehicles/maintenance/ScheduleStartSection.tsx': {
+    startChoice: true,
+    // Same deviation as the parent form's conditional fields.
+    lastDoneDate: 'visible.lastDoneDate',
+    lastDoneMileage: 'visible.lastDoneMileage',
+    recordMileages: 'visible.recordMileages',
   },
   'components/features/vehicles/mileage/MileageForm.tsx': {
     mileage: true,
@@ -96,6 +101,8 @@ const EXPECTED_LEGEND: Record<string, boolean> = {
   'components/features/vehicles/fuel/FuelForm.tsx': true,
   'components/features/vehicles/maintenance/MaintenanceRecordForm.tsx': true,
   'components/features/vehicles/maintenance/MaintenanceScheduleForm.tsx': true,
+  // A section of MaintenanceScheduleForm, which renders the legend for it.
+  'components/features/vehicles/maintenance/ScheduleStartSection.tsx': false,
   'components/features/vehicles/mileage/MileageForm.tsx': false,
   'components/features/vehicles/dialogs/CompleteScheduleDialog.tsx': false,
   'components/features/settings/FleetNameForm.tsx': false,

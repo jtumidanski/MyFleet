@@ -6,6 +6,8 @@ import React from 'react';
 import {
   useRemoveMaintenanceRecordDocument,
   useAppendMaintenanceRecordDocument,
+  useCreateMaintenanceRecord,
+  useLatestMaintenanceRecord,
   maintenanceRecordKeys,
 } from './maintenance';
 import { maintenanceRecordService } from '../../../services/api/MaintenanceRecordService';
@@ -16,6 +18,8 @@ vi.mock('../../../services/api/MaintenanceRecordService', () => ({
   maintenanceRecordService: {
     removeDocumentMedia: vi.fn(),
     appendDocumentMedia: vi.fn(),
+    listByVehicle: vi.fn(),
+    createForVehicle: vi.fn(),
   },
 }));
 vi.mock('../../../services/api/MediaService', () => ({
@@ -123,5 +127,82 @@ describe('useAppendMaintenanceRecordDocument', () => {
     await waitFor(() => {
       expect(invalidatedKeys(invalidate)).toContain(JSON.stringify(maintenanceRecordKeys.lists()));
     });
+  });
+});
+
+describe('useLatestMaintenanceRecord', () => {
+  const record = {
+    id: 'rec-1',
+    type: 'maintenanceRecords',
+    attributes: { categoryId: 'c1' },
+  } as never;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(maintenanceRecordService.listByVehicle).mockResolvedValue({ data: [record] });
+    vi.mocked(maintenanceRecordService.createForVehicle).mockResolvedValue(record);
+  });
+
+  function renderLookup(options: { enabled: boolean } = { enabled: true }) {
+    const { wrapper } = makeWrapper();
+    return renderHook(() => useLatestMaintenanceRecord('v1', 'c1', options), { wrapper });
+  }
+
+  it('returns the newest record in the category', async () => {
+    const { result } = renderLookup();
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(maintenanceRecordService.listByVehicle).toHaveBeenCalledWith('v1', undefined, {
+      page: 1,
+      pageSize: 1,
+      categoryId: 'c1',
+    });
+    expect(result.current.data).toBe(record);
+  });
+
+  it('returns null when the category has no records', async () => {
+    vi.mocked(maintenanceRecordService.listByVehicle).mockResolvedValue({ data: [] });
+    const { result } = renderLookup();
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(result.current.data).toBeNull();
+  });
+
+  // A server predating the categoryId filter ignores it and answers with the
+  // vehicle's newest record of any category.
+  it('treats a record from another category as an error', async () => {
+    vi.mocked(maintenanceRecordService.listByVehicle).mockResolvedValue({
+      data: [{ id: 'rec-2', type: 'maintenanceRecords', attributes: { categoryId: 'c2' } }],
+    } as never);
+    const { result } = renderLookup();
+
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(result.current.data).toBeUndefined();
+  });
+
+  it('makes no request while disabled', async () => {
+    renderLookup({ enabled: false });
+
+    await expectNoCall(vi.mocked(maintenanceRecordService.listByVehicle));
+  });
+
+  it('refetches after a record is created', async () => {
+    const { wrapper } = makeWrapper();
+    const { result } = renderHook(
+      () => ({
+        lookup: useLatestMaintenanceRecord('v1', 'c1', { enabled: true }),
+        create: useCreateMaintenanceRecord('v1'),
+      }),
+      { wrapper },
+    );
+    await waitFor(() => expect(result.current.lookup.isSuccess).toBe(true));
+    expect(maintenanceRecordService.listByVehicle).toHaveBeenCalledTimes(1);
+
+    await result.current.create.mutateAsync({
+      categoryId: 'c1',
+      performedAt: '2026-01-01T00:00:00Z',
+    });
+
+    await waitFor(() => expect(maintenanceRecordService.listByVehicle).toHaveBeenCalledTimes(2));
   });
 });

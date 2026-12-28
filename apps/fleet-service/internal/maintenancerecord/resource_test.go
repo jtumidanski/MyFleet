@@ -6,10 +6,12 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/sirupsen/logrus"
 	"gorm.io/gorm"
 
@@ -34,10 +36,25 @@ func (s stubVehicles) GetByID(id string) (vehicle.Model, error) {
 }
 
 // stubCategories satisfies CategoryAccessor; only the list endpoint's kind
-// filter consults it, which these tests do not exercise.
-type stubCategories struct{}
+// filter consults it. The zero value resolves every kind to nothing.
+type stubCategories struct {
+	ids map[maintenancecategory.Kind][]string
+}
 
-func (stubCategories) IDsByKind(maintenancecategory.Kind, string) ([]string, error) { return nil, nil }
+func (s stubCategories) IDsByKind(kind maintenancecategory.Kind, _ string) ([]string, error) {
+	return s.ids[kind], nil
+}
+
+func newRecordRouterWithCategories(t *testing.T, cats stubCategories) (chi.Router, *gorm.DB) {
+	t.Helper()
+	db := newTestDB(t)
+	log := logrus.New()
+	log.SetOutput(io.Discard)
+
+	r := chi.NewRouter()
+	r.Group(InitializeRoutes(log, db, stubVehicles{map[string]string{"v1": "f1"}}, cats, nil, mileage.NewAdministrator(db)))
+	return r, db
+}
 
 func newRecordRouterWithDocs(t *testing.T, docs DocumentValidator) (chi.Router, *gorm.DB) {
 	t.Helper()
@@ -516,5 +533,218 @@ func TestPatch_leavesDocumentRowsUntouched(t *testing.T) {
 	}
 	if stored.Vendor() != "Corner Garage" {
 		t.Errorf("Vendor() = %q; the patch itself should still have applied", stored.Vendor())
+	}
+}
+
+func TestIntersectCategory(t *testing.T) {
+	cases := []struct {
+		name    string
+		kindIDs []string
+		id      string
+		want    []string
+	}{
+		{"no kind filter", nil, "a", []string{"a"}},
+		{"id in kind", []string{"a", "b"}, "a", []string{"a"}},
+		{"id outside kind", []string{"b"}, "a", []string{}},
+		{"kind resolved to nothing", []string{}, "a", []string{}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := intersectCategory(c.kindIDs, c.id)
+			// nil would mean "no filter" to the provider.
+			if got == nil {
+				t.Fatal("got nil, want a non-nil slice")
+			}
+			if !slices.Equal(got, c.want) {
+				t.Fatalf("got %v, want %v", got, c.want)
+			}
+		})
+	}
+}
+
+type listedRecords struct {
+	Data []struct {
+		ID         string `json:"id"`
+		Attributes struct {
+			CategoryID string `json:"categoryId"`
+		} `json:"attributes"`
+	} `json:"data"`
+	Meta struct {
+		Total      int `json:"total"`
+		TotalPages int `json:"totalPages"`
+	} `json:"meta"`
+}
+
+func (l listedRecords) ids() []string {
+	out := make([]string, 0, len(l.Data))
+	for _, d := range l.Data {
+		out = append(out, d.ID)
+	}
+	return out
+}
+
+// listRecords requires a 200 and returns the decoded document.
+func listRecords(t *testing.T, r chi.Router, query string) listedRecords {
+	t.Helper()
+	rec := serveAs(r, http.MethodGet, "/vehicles/v1/maintenance-records"+query, "", identity("owner", "f1"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %q: status = %d, want 200", query, rec.Code)
+	}
+	var out listedRecords
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	return out
+}
+
+// assertEmptyList requires `data: []` (not null) and a zero total.
+func assertEmptyList(t *testing.T, r chi.Router, query string) {
+	t.Helper()
+	rec := serveAs(r, http.MethodGet, "/vehicles/v1/maintenance-records"+query, "", identity("owner", "f1"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %q: status = %d, want 200", query, rec.Code)
+	}
+	var out struct {
+		Data json.RawMessage `json:"data"`
+		Meta struct {
+			Total int `json:"total"`
+		} `json:"meta"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if string(out.Data) != "[]" || out.Meta.Total != 0 {
+		t.Fatalf("data = %s, total = %d, want [] and 0", out.Data, out.Meta.Total)
+	}
+}
+
+// seedTwoCategories writes catA on days 1 and 3 and catB on day 2, returning
+// the catA record ids newest first.
+func seedTwoCategories(t *testing.T, db *gorm.DB, catA, catB string) []string {
+	t.Helper()
+	admin := NewAdministrator(db, mileage.NewAdministrator(db))
+	day1 := insertRecord(t, admin, "v1", catA, 1, 0)
+	insertRecord(t, admin, "v1", catB, 2, 0)
+	day3 := insertRecord(t, admin, "v1", catA, 3, 0)
+	return []string{day3, day1}
+}
+
+func assertOnlyCatA(t *testing.T, got listedRecords, catA string, wantIDs []string) {
+	t.Helper()
+	if !slices.Equal(got.ids(), wantIDs) {
+		t.Fatalf("ids = %v, want %v", got.ids(), wantIDs)
+	}
+	for _, d := range got.Data {
+		if d.Attributes.CategoryID != catA {
+			t.Fatalf("categoryId = %q, want %q", d.Attributes.CategoryID, catA)
+		}
+	}
+	if got.Meta.Total != len(wantIDs) {
+		t.Fatalf("total = %d, want %d", got.Meta.Total, len(wantIDs))
+	}
+}
+
+func TestList_categoryOmittedReturnsAll(t *testing.T) {
+	r, db := newRecordRouter(t)
+	catA, catB := uuid.NewString(), uuid.NewString()
+	seedTwoCategories(t, db, catA, catB)
+
+	got := listRecords(t, r, "")
+
+	seen := map[string]bool{}
+	for _, d := range got.Data {
+		seen[d.Attributes.CategoryID] = true
+	}
+	if got.Meta.Total != 3 || !seen[catA] || !seen[catB] {
+		t.Fatalf("total = %d, categories = %v, want 3 with both categories", got.Meta.Total, seen)
+	}
+}
+
+func TestList_filtersByCategoryNewestFirst(t *testing.T) {
+	r, db := newRecordRouter(t)
+	catA := uuid.NewString()
+	want := seedTwoCategories(t, db, catA, uuid.NewString())
+
+	assertOnlyCatA(t, listRecords(t, r, "?categoryId="+catA), catA, want)
+}
+
+func TestList_categoryUppercaseMatches(t *testing.T) {
+	r, db := newRecordRouter(t)
+	catA := uuid.NewString()
+	want := seedTwoCategories(t, db, catA, uuid.NewString())
+
+	assertOnlyCatA(t, listRecords(t, r, "?categoryId="+strings.ToUpper(catA)), catA, want)
+}
+
+func TestList_categoryNoMatchIsEmpty(t *testing.T) {
+	r, db := newRecordRouter(t)
+	seedTwoCategories(t, db, uuid.NewString(), uuid.NewString())
+
+	assertEmptyList(t, r, "?categoryId="+uuid.NewString())
+}
+
+func TestList_malformedCategoryIs422(t *testing.T) {
+	r, _ := newRecordRouter(t)
+
+	for _, value := range []string{"not-a-uuid", "", "%zz"} {
+		rec := serveAs(r, http.MethodGet, "/vehicles/v1/maintenance-records?categoryId="+value, "", identity("owner", "f1"))
+		if rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("categoryId=%q: status = %d, want 422", value, rec.Code)
+		}
+	}
+}
+
+func TestList_categoryIntersectsKind(t *testing.T) {
+	catA := uuid.NewString()
+	r, db := newRecordRouterWithCategories(t, stubCategories{map[maintenancecategory.Kind][]string{
+		maintenancecategory.KindMaintenance: {catA},
+	}})
+	want := seedTwoCategories(t, db, catA, uuid.NewString())
+
+	assertOnlyCatA(t, listRecords(t, r, "?kind=maintenance&categoryId="+catA), catA, want)
+}
+
+func TestList_categoryOutsideKindIsEmpty(t *testing.T) {
+	catA, catB := uuid.NewString(), uuid.NewString()
+	for name, resolved := range map[string][]string{"another category": {catB}, "nothing": nil} {
+		t.Run(name, func(t *testing.T) {
+			r, db := newRecordRouterWithCategories(t, stubCategories{map[maintenancecategory.Kind][]string{
+				maintenancecategory.KindMaintenance: resolved,
+			}})
+			seedTwoCategories(t, db, catA, catB)
+
+			assertEmptyList(t, r, "?kind=maintenance&categoryId="+catA)
+		})
+	}
+}
+
+// The filter must run before paging: the only catA record is older than a full
+// default page of catB records.
+func TestList_categoryFoundBeyondFirstPage(t *testing.T) {
+	r, db := newRecordRouter(t)
+	admin := NewAdministrator(db, mileage.NewAdministrator(db))
+	catA, catB := uuid.NewString(), uuid.NewString()
+	wantID := insertRecord(t, admin, "v1", catA, 1, 0)
+	for day := 2; day <= 27; day++ {
+		insertRecord(t, admin, "v1", catB, day, 0)
+	}
+
+	got := listRecords(t, r, "?categoryId="+catA+"&page[size]=1")
+
+	assertOnlyCatA(t, got, catA, []string{wantID})
+	if got.Meta.TotalPages != 1 {
+		t.Fatalf("totalPages = %d, want 1", got.Meta.TotalPages)
+	}
+}
+
+func TestList_categoryOtherFleetIsRejected(t *testing.T) {
+	r, db := newRecordRouter(t)
+	catA := uuid.NewString()
+	seedTwoCategories(t, db, catA, uuid.NewString())
+
+	rec := serveAs(r, http.MethodGet, "/vehicles/v1/maintenance-records?categoryId="+catA, "", identity("owner", "f2"))
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", rec.Code)
 	}
 }
