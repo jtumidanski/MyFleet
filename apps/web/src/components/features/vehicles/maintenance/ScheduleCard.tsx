@@ -1,3 +1,4 @@
+import { Pencil, Trash2 } from 'lucide-react';
 import { Button } from '../../../ui/button';
 import { SeverityChip } from './SeverityChip';
 import { cn } from '../../../../lib/utils';
@@ -16,6 +17,8 @@ interface ScheduleCardProps {
   canWrite: boolean;
   onComplete: (schedule: MaintenanceSchedule) => void;
   onConvert: (schedule: MaintenanceSchedule) => void;
+  onEdit: (schedule: MaintenanceSchedule) => void;
+  onDelete: (schedule: MaintenanceSchedule) => void;
 }
 
 /** How the API encodes an unset date: Go's zero time. */
@@ -59,7 +62,7 @@ function completedLine(schedule: MaintenanceSchedule): string {
  *
  * Three states, in the order the checks read:
  *  - inactive: de-emphasized, no tone border, a completion line, no Complete
- *    button, and — for a one-time schedule — a Set up recurrence action
+ *    or Edit button, and — for a one-time schedule — a Set up recurrence action
  *    (FR-UI-3, FR-CONV-4's second entry point).
  *  - active one-time: a One-time badge and a stated due point (FR-UI-2).
  *  - active recurring: the interval, and under it the next due point.
@@ -74,6 +77,8 @@ export function ScheduleCard({
   canWrite,
   onComplete,
   onConvert,
+  onEdit,
+  onDelete,
 }: ScheduleCardProps) {
   const { status, severity, active, oneTime } = schedule.attributes;
   const nextDue = nextDueLine(schedule);
@@ -111,16 +116,43 @@ export function ScheduleCard({
 
       {nextDue && <p className="text-xs text-muted-foreground">{nextDue}</p>}
 
-      {canWrite && active && (
-        <Button type="button" size="sm" variant="outline" onClick={() => onComplete(schedule)}>
-          Complete
-        </Button>
-      )}
-
-      {canWrite && !active && oneTime && (
-        <Button type="button" size="sm" variant="outline" onClick={() => onConvert(schedule)}>
-          Set up recurrence
-        </Button>
+      {canWrite && (
+        <div className="flex flex-wrap items-center gap-2">
+          {active && (
+            <Button type="button" size="sm" variant="outline" onClick={() => onComplete(schedule)}>
+              Complete
+            </Button>
+          )}
+          {!active && oneTime && (
+            <Button type="button" size="sm" variant="outline" onClick={() => onConvert(schedule)}>
+              Set up recurrence
+            </Button>
+          )}
+          <div className="ml-auto flex gap-1">
+            {active && (
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                className="h-9 w-9"
+                aria-label={`Edit ${categoryName} schedule`}
+                onClick={() => onEdit(schedule)}
+              >
+                <Pencil aria-hidden="true" className="h-4 w-4" />
+              </Button>
+            )}
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="h-9 w-9"
+              aria-label={`Delete ${categoryName} schedule`}
+              onClick={() => onDelete(schedule)}
+            >
+              <Trash2 aria-hidden="true" className="h-4 w-4" />
+            </Button>
+          </div>
+        </div>
       )}
     </div>
   );

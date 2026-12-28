@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createRef } from 'react';
 import { UpcomingScheduleStrip } from './UpcomingScheduleStrip';
 import type {
   MaintenanceSchedule,
@@ -44,6 +46,8 @@ function renderStrip(schedules: MaintenanceSchedule[]) {
       onAddSchedule={vi.fn()}
       onComplete={vi.fn()}
       onConvert={vi.fn()}
+      onEdit={vi.fn()}
+      onDelete={vi.fn()}
     />,
   );
 }
@@ -104,5 +108,54 @@ describe('UpcomingScheduleStrip ordering', () => {
   it('shows the empty state when there are no schedules', () => {
     renderStrip([]);
     expect(screen.getByText(/no maintenance schedules defined/i)).toBeInTheDocument();
+  });
+});
+
+describe('UpcomingScheduleStrip actions', () => {
+  it('forwards a card’s Edit and Delete to the caller', async () => {
+    const user = userEvent.setup();
+    const onEdit = vi.fn();
+    const onDelete = vi.fn();
+    const item = schedule('ok', {});
+    render(
+      <UpcomingScheduleStrip
+        schedules={[item]}
+        categoryNames={names}
+        canWrite
+        onAddSchedule={vi.fn()}
+        onComplete={vi.fn()}
+        onConvert={vi.fn()}
+        onEdit={onEdit}
+        onDelete={onDelete}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Edit Ok Item schedule' }));
+    await user.click(screen.getByRole('button', { name: 'Delete Ok Item schedule' }));
+
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith(item);
+    expect(onDelete).toHaveBeenCalledExactlyOnceWith(item);
+  });
+
+  it('exposes a focusable, named region through sectionRef', () => {
+    const sectionRef = createRef<HTMLDivElement>();
+    render(
+      <UpcomingScheduleStrip
+        schedules={[]}
+        categoryNames={names}
+        canWrite
+        onAddSchedule={vi.fn()}
+        onComplete={vi.fn()}
+        onConvert={vi.fn()}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        sectionRef={sectionRef}
+      />,
+    );
+
+    const region = screen.getByRole('region', { name: 'Upcoming maintenance' });
+    expect(sectionRef.current).toBe(region);
+    sectionRef.current?.focus();
+    expect(region).toHaveFocus();
   });
 });

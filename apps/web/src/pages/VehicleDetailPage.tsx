@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import { createErrorFromUnknown } from '@myfleet/shared-ts';
@@ -25,6 +25,8 @@ import { LogMaintenanceDialog } from '../components/features/vehicles/dialogs/Lo
 import { AddScheduleDialog } from '../components/features/vehicles/dialogs/AddScheduleDialog';
 import { CompleteScheduleDialog } from '../components/features/vehicles/dialogs/CompleteScheduleDialog';
 import { ConvertToRecurrenceDialog } from '../components/features/vehicles/dialogs/ConvertToRecurrenceDialog';
+import { EditScheduleDialog } from '../components/features/vehicles/dialogs/EditScheduleDialog';
+import { DeleteScheduleDialog } from '../components/features/vehicles/dialogs/DeleteScheduleDialog';
 import { DeleteVehicleDialog } from '../components/features/vehicles/dialogs/DeleteVehicleDialog';
 import { PhotoGalleryDialog } from '../components/features/vehicles/dialogs/PhotoGalleryDialog';
 import { Skeleton } from '../components/ui/skeleton';
@@ -35,7 +37,15 @@ import type { VehicleRecordRow } from '../lib/vehicleRecords';
 import type { MaintenanceSchedule } from '../types/models/maintenanceSchedule';
 
 /** Which single dialog, if any, is open. Only one at a time — opening a new one replaces whatever was open. */
-type OpenDialog = QuickAction | 'edit' | 'gallery' | 'complete' | 'convert' | null;
+type OpenDialog =
+  | QuickAction
+  | 'edit'
+  | 'gallery'
+  | 'complete'
+  | 'convert'
+  | 'editSchedule'
+  | 'deleteSchedule'
+  | null;
 
 /**
  * Shared by all three render branches. Task-015 requires the title's box to
@@ -55,6 +65,9 @@ export function VehicleDetailPage() {
   const [selectedRow, setSelectedRow] = useState<VehicleRecordRow | null>(null);
   const [completingSchedule, setCompletingSchedule] = useState<MaintenanceSchedule | null>(null);
   const [convertingSchedule, setConvertingSchedule] = useState<MaintenanceSchedule | null>(null);
+  const [editingSchedule, setEditingSchedule] = useState<MaintenanceSchedule | null>(null);
+  const [deletingSchedule, setDeletingSchedule] = useState<MaintenanceSchedule | null>(null);
+  const scheduleSectionRef = useRef<HTMLDivElement>(null);
 
   const schedulesQuery = useMaintenanceSchedules(vehicle?.id);
   const categoriesQuery = useMaintenanceCategories();
@@ -91,6 +104,16 @@ export function VehicleDetailPage() {
   const handleConvert = (schedule: MaintenanceSchedule) => {
     setConvertingSchedule(schedule);
     setOpenDialog('convert');
+  };
+
+  const handleEditSchedule = (schedule: MaintenanceSchedule) => {
+    setEditingSchedule(schedule);
+    setOpenDialog('editSchedule');
+  };
+
+  const handleDeleteSchedule = (schedule: MaintenanceSchedule) => {
+    setDeletingSchedule(schedule);
+    setOpenDialog('deleteSchedule');
   };
 
   const handleRestore = async () => {
@@ -202,6 +225,9 @@ export function VehicleDetailPage() {
             onAddSchedule={() => setOpenDialog('schedule')}
             onComplete={handleComplete}
             onConvert={handleConvert}
+            onEdit={handleEditSchedule}
+            onDelete={handleDeleteSchedule}
+            sectionRef={scheduleSectionRef}
           />
           <VehicleRecordsTable
             rows={recordsState.rows}
@@ -273,6 +299,40 @@ export function VehicleDetailPage() {
             categoryNames.get(convertingSchedule.attributes.categoryId) ??
             convertingSchedule.attributes.categoryId
           }
+        />
+      )}
+      {editingSchedule && (
+        <EditScheduleDialog
+          open={openDialog === 'editSchedule'}
+          onOpenChange={(open) => {
+            if (!open) {
+              closeDialog();
+              setEditingSchedule(null);
+            }
+          }}
+          schedule={editingSchedule}
+          categoryName={
+            categoryNames.get(editingSchedule.attributes.categoryId) ??
+            editingSchedule.attributes.categoryId
+          }
+          currentMileage={vehicle.attributes.currentMileage}
+        />
+      )}
+      {deletingSchedule && (
+        <DeleteScheduleDialog
+          open={openDialog === 'deleteSchedule'}
+          onOpenChange={(open) => {
+            if (!open) {
+              closeDialog();
+              setDeletingSchedule(null);
+            }
+          }}
+          schedule={deletingSchedule}
+          categoryName={
+            categoryNames.get(deletingSchedule.attributes.categoryId) ??
+            deletingSchedule.attributes.categoryId
+          }
+          returnFocusRef={scheduleSectionRef}
         />
       )}
       <DeleteVehicleDialog

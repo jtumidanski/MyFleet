@@ -31,6 +31,8 @@ function renderCard(
 ) {
   const onComplete = props.onComplete ?? vi.fn();
   const onConvert = props.onConvert ?? vi.fn();
+  const onEdit = props.onEdit ?? vi.fn();
+  const onDelete = props.onDelete ?? vi.fn();
   render(
     <ScheduleCard
       schedule={s}
@@ -39,9 +41,11 @@ function renderCard(
       {...props}
       onComplete={onComplete}
       onConvert={onConvert}
+      onEdit={onEdit}
+      onDelete={onDelete}
     />,
   );
-  return { onComplete, onConvert };
+  return { onComplete, onConvert, onEdit, onDelete };
 }
 
 describe('ScheduleCard — recurring', () => {
@@ -141,6 +145,33 @@ describe('ScheduleCard — completed one-time', () => {
   it('does not offer Set up recurrence on a deactivated recurring schedule', () => {
     renderCard(schedule({ active: false, lastCompletedDate: '2026-06-01T00:00:00Z' }));
     expect(screen.queryByRole('button', { name: /set up recurrence/i })).not.toBeInTheDocument();
+  });
+});
+
+describe('ScheduleCard — edit and delete actions', () => {
+  const edit = { name: 'Edit Oil Change schedule' };
+  const remove = { name: 'Delete Oil Change schedule' };
+
+  it('offers both on an active schedule and passes it to each handler', async () => {
+    const user = userEvent.setup();
+    const s = schedule();
+    const { onEdit, onDelete } = renderCard(s);
+    await user.click(screen.getByRole('button', edit));
+    expect(onEdit).toHaveBeenCalledExactlyOnceWith(s);
+    await user.click(screen.getByRole('button', remove));
+    expect(onDelete).toHaveBeenCalledExactlyOnceWith(s);
+  });
+
+  it('offers only Delete on an inactive schedule', () => {
+    renderCard(schedule({ active: false }));
+    expect(screen.queryByRole('button', edit)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', remove)).toBeInTheDocument();
+  });
+
+  it.each([true, false])('offers neither to a read-only user (active: %s)', (active) => {
+    renderCard(schedule({ active }), { canWrite: false });
+    expect(screen.queryByRole('button', edit)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', remove)).not.toBeInTheDocument();
   });
 });
 
