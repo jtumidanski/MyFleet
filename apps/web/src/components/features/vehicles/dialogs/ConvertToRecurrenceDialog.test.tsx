@@ -116,7 +116,7 @@ describe('ConvertToRecurrenceDialog', () => {
     renderDialog();
     await user.click(screen.getByRole('button', { name: /set up recurrence/i }));
     await waitFor(() =>
-      expect(screen.getByText(/interval months is required/i)).toBeInTheDocument(),
+      expect(screen.getByText(/enter how many months between services/i)).toBeInTheDocument(),
     );
     await expectNoCall(
       vi.mocked(maintenanceScheduleService.patch),
