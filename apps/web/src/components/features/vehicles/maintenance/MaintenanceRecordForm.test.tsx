@@ -262,6 +262,19 @@ describe('MaintenanceRecordForm schedules', () => {
     expect(checkbox()).toBeChecked();
   });
 
+  it('keeps a choice when the same category is picked again', async () => {
+    const { user, onSubmit } = setup(ready);
+    await chooseCategory(user, 'Oil Change');
+    await user.click(checkbox());
+
+    await chooseCategory(user, 'Oil Change');
+    expect(checkbox()).not.toBeChecked();
+
+    await user.click(submitButton());
+    await waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    expect(onSubmit.mock.calls[0]?.[2]).toEqual([]);
+  });
+
   it('has no schedule group without a schedules prop', async () => {
     const { user } = setup();
     await chooseCategory(user, 'Oil Change');

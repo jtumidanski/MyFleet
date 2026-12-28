@@ -145,7 +145,7 @@ export function MaintenanceRecordForm({
                   kind={kind}
                   value={field.value}
                   onChange={(value) => {
-                    setChoices({});
+                    if (value !== field.value) setChoices({});
                     field.onChange(value);
                   }}
                   ariaLabel="Category"
