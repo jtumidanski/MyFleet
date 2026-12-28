@@ -8,8 +8,18 @@ import {
   useAppendMaintenanceRecordDocument,
   useCreateMaintenanceRecord,
   useLatestMaintenanceRecord,
+  useMaintenanceSchedules,
+  useCreateMaintenanceSchedule,
+  useUpdateMaintenanceSchedule,
+  useDeleteMaintenanceSchedule,
+  useCompleteMaintenanceSchedule,
   maintenanceRecordKeys,
+  maintenanceScheduleKeys,
 } from './maintenance';
+import { vehicleKeys } from './vehicles';
+import { dashboardKeys } from './dashboard';
+import { mileageKeys } from './mileage';
+import { maintenanceScheduleService } from '../../../services/api/MaintenanceScheduleService';
 import { maintenanceRecordService } from '../../../services/api/MaintenanceRecordService';
 import { mediaService } from '../../../services/api/MediaService';
 import { expectNoCall } from '../../../test/expectNoCall';
@@ -20,6 +30,15 @@ vi.mock('../../../services/api/MaintenanceRecordService', () => ({
     appendDocumentMedia: vi.fn(),
     listByVehicle: vi.fn(),
     createForVehicle: vi.fn(),
+  },
+}));
+vi.mock('../../../services/api/MaintenanceScheduleService', () => ({
+  maintenanceScheduleService: {
+    listByVehicle: vi.fn(),
+    createForVehicle: vi.fn(),
+    patch: vi.fn(),
+    remove: vi.fn(),
+    complete: vi.fn(),
   },
 }));
 vi.mock('../../../services/api/MediaService', () => ({
@@ -204,5 +223,130 @@ describe('useLatestMaintenanceRecord', () => {
     });
 
     await waitFor(() => expect(maintenanceRecordService.listByVehicle).toHaveBeenCalledTimes(2));
+  });
+});
+
+/** Everything a schedule change can make stale for vehicle 'v1'. */
+const scheduleKeys = [
+  maintenanceScheduleKeys.all,
+  vehicleKeys.lists(),
+  vehicleKeys.detail('v1'),
+  dashboardKeys.all,
+].map((key) => JSON.stringify(key));
+
+describe('maintenance schedule mutations', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(maintenanceScheduleService.createForVehicle).mockResolvedValue({} as never);
+    vi.mocked(maintenanceScheduleService.patch).mockResolvedValue({} as never);
+    vi.mocked(maintenanceScheduleService.remove).mockResolvedValue(undefined);
+    vi.mocked(maintenanceScheduleService.complete).mockResolvedValue({} as never);
+  });
+
+  function expectScheduleInvalidation(spy: MockInstance<QueryClient['invalidateQueries']>) {
+    expect(invalidatedKeys(spy)).toEqual(expect.arrayContaining(scheduleKeys));
+  }
+
+  it('create invalidates queues, vehicles, and dashboards', async () => {
+    const { wrapper, invalidate } = makeWrapper();
+    const { result } = renderHook(() => useCreateMaintenanceSchedule('v1'), { wrapper });
+    await result.current.mutateAsync({} as never);
+
+    expectScheduleInvalidation(invalidate);
+  });
+
+  it('update invalidates queues, vehicles, and dashboards', async () => {
+    const { wrapper, invalidate } = makeWrapper();
+    const { result } = renderHook(() => useUpdateMaintenanceSchedule('v1'), { wrapper });
+    await result.current.mutateAsync({ id: 's1', attributes: {} });
+
+    expectScheduleInvalidation(invalidate);
+  });
+
+  it('delete invalidates queues, vehicles, and dashboards', async () => {
+    const { wrapper, invalidate } = makeWrapper();
+    const { result } = renderHook(() => useDeleteMaintenanceSchedule('v1'), { wrapper });
+    await result.current.mutateAsync('s1');
+
+    expect(maintenanceScheduleService.remove).toHaveBeenCalledWith('s1');
+    expectScheduleInvalidation(invalidate);
+  });
+
+  // A 404 means the row is already gone, so the cached lists are stale.
+  it('delete invalidates on failure too', async () => {
+    vi.mocked(maintenanceScheduleService.remove).mockRejectedValue(new Error('404'));
+    const { wrapper, invalidate } = makeWrapper();
+    const { result } = renderHook(() => useDeleteMaintenanceSchedule('v1'), { wrapper });
+    await expect(result.current.mutateAsync('s1')).rejects.toThrow();
+
+    expectScheduleInvalidation(invalidate);
+  });
+
+  it('complete also invalidates record and mileage lists', async () => {
+    const { wrapper, invalidate } = makeWrapper();
+    const { result } = renderHook(() => useCompleteMaintenanceSchedule('v1'), { wrapper });
+    await result.current.mutateAsync({ id: 's1', attributes: {} as never });
+
+    expectScheduleInvalidation(invalidate);
+    expect(invalidatedKeys(invalidate)).toContain(JSON.stringify(maintenanceRecordKeys.lists()));
+    expect(invalidatedKeys(invalidate)).toContain(JSON.stringify(mileageKeys.lists()));
+  });
+});
+
+describe('useCreateMaintenanceRecord schedule invalidation', () => {
+  const attrs = { categoryId: 'c1', performedAt: '2026-01-01T00:00:00Z' };
+  const allSchedules = JSON.stringify(maintenanceScheduleKeys.all);
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(maintenanceRecordService.createForVehicle).mockResolvedValue({} as never);
+  });
+
+  function renderCreate() {
+    const { wrapper, invalidate } = makeWrapper();
+    const { result } = renderHook(() => useCreateMaintenanceRecord('v1'), { wrapper });
+    return { result, invalidate };
+  }
+
+  it('invalidates schedules when the record completes some', async () => {
+    const { result, invalidate } = renderCreate();
+    await result.current.mutateAsync({ ...attrs, completeScheduleIds: ['s1'] });
+
+    expect(invalidatedKeys(invalidate)).toEqual(expect.arrayContaining(scheduleKeys));
+  });
+
+  it('invalidates schedules when that create fails', async () => {
+    vi.mocked(maintenanceRecordService.createForVehicle).mockRejectedValue(new Error('422'));
+    const { result, invalidate } = renderCreate();
+    await expect(
+      result.current.mutateAsync({ ...attrs, completeScheduleIds: ['s1'] }),
+    ).rejects.toThrow();
+
+    expect(invalidatedKeys(invalidate)).toEqual(expect.arrayContaining(scheduleKeys));
+  });
+
+  it.each([
+    ['absent', attrs],
+    ['empty', { ...attrs, completeScheduleIds: [] }],
+  ])('leaves schedules alone when completeScheduleIds is %s', async (_name, input) => {
+    const { result, invalidate } = renderCreate();
+    await result.current.mutateAsync(input);
+
+    expect(invalidatedKeys(invalidate)).not.toContain(allSchedules);
+  });
+});
+
+describe('useMaintenanceSchedules', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(maintenanceScheduleService.listByVehicle).mockResolvedValue({ data: [] });
+  });
+
+  it('requests the largest page the server allows', async () => {
+    const { wrapper } = makeWrapper();
+    const { result } = renderHook(() => useMaintenanceSchedules('v1'), { wrapper });
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true));
+    expect(maintenanceScheduleService.listByVehicle).toHaveBeenCalledWith('v1', { pageSize: 100 });
   });
 });

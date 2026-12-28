@@ -1,10 +1,17 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query';
 import { maintenanceRecordService } from '../../../services/api/MaintenanceRecordService';
 import { maintenanceScheduleService } from '../../../services/api/MaintenanceScheduleService';
 import { maintenanceCategoryService } from '../../../services/api/MaintenanceCategoryService';
 import { mediaService } from '../../../services/api/MediaService';
 import { vehicleKeys } from './vehicles';
 import { invalidateOdometerQueries } from './mileage';
+import { dashboardKeys } from './dashboard';
 import { RECORD_PAGE_SIZE } from './pageSize';
 import type {
   CreateMaintenanceRecordAttributes,
@@ -77,6 +84,25 @@ export const maintenanceCategoryKeys = {
   list: (params: { kind?: MaintenanceCategoryKind }) =>
     [...maintenanceCategoryKeys.lists(), params] as const,
 };
+
+// ---------------------------------------------------------------------------
+// Invalidation
+// ---------------------------------------------------------------------------
+
+/**
+ * Refetch everything derived from a vehicle's schedules:
+ *  - maintenanceScheduleKeys.all — vehicle lists, details, and the fleet's
+ *    upcoming/overdue queues
+ *  - vehicleKeys.lists() and vehicleKeys.detail(vehicleId) — nextDue is
+ *    server-derived from the schedule rows
+ *  - dashboardKeys.all — dashboards summarize what is due
+ */
+export function invalidateScheduleQueries(queryClient: QueryClient, vehicleId: string): void {
+  void queryClient.invalidateQueries({ queryKey: maintenanceScheduleKeys.all });
+  void queryClient.invalidateQueries({ queryKey: vehicleKeys.lists() });
+  void queryClient.invalidateQueries({ queryKey: vehicleKeys.detail(vehicleId) });
+  void queryClient.invalidateQueries({ queryKey: dashboardKeys.all });
+}
 
 // ---------------------------------------------------------------------------
 // Category queries
@@ -203,15 +229,24 @@ export function useMaintenanceRecord(id: string | null | undefined) {
 // Maintenance record mutations
 // ---------------------------------------------------------------------------
 
-/** POST /api/fleet/vehicles/{vehicleId}/maintenance-records */
+/**
+ * POST /api/fleet/vehicles/{vehicleId}/maintenance-records
+ *
+ * On settle invalidates the record lists and the odometer queries. When
+ * completeScheduleIds was sent it also calls invalidateScheduleQueries, on
+ * failure too: a rejected selection means the cached schedules are stale.
+ */
 export function useCreateMaintenanceRecord(vehicleId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (attrs: CreateMaintenanceRecordAttributes) =>
       maintenanceRecordService.createForVehicle(vehicleId, attrs),
-    onSettled: () => {
+    onSettled: (_data, _error, attrs) => {
       void queryClient.invalidateQueries({ queryKey: maintenanceRecordKeys.lists() });
       invalidateOdometerQueries(queryClient, vehicleId);
+      if (attrs.completeScheduleIds?.length) {
+        invalidateScheduleQueries(queryClient, vehicleId);
+      }
     },
   });
 }
@@ -319,7 +354,10 @@ export function useDeleteMaintenanceRecord(vehicleId: string) {
 export function useMaintenanceSchedules(vehicleId: string | null | undefined) {
   return useQuery({
     queryKey: maintenanceScheduleKeys.list({ vehicleId: vehicleId ?? '' }),
-    queryFn: () => maintenanceScheduleService.listByVehicle(vehicleId as string),
+    queryFn: () =>
+      maintenanceScheduleService.listByVehicle(vehicleId as string, {
+        pageSize: RECORD_PAGE_SIZE,
+      }),
     enabled: !!vehicleId,
     staleTime: 60 * 1000,
     gcTime: 5 * 60 * 1000,
@@ -372,25 +410,11 @@ export function useCreateMaintenanceSchedule(vehicleId: string) {
   return useMutation({
     mutationFn: (attrs: CreateMaintenanceScheduleAttributes) =>
       maintenanceScheduleService.createForVehicle(vehicleId, attrs),
-    onSettled: () => {
-      void queryClient.invalidateQueries({ queryKey: maintenanceScheduleKeys.lists() });
-    },
+    onSettled: () => invalidateScheduleQueries(queryClient, vehicleId),
   });
 }
 
-/**
- * PATCH /api/fleet/maintenance-schedules/{id}
- *
- * On settle invalidates:
- *  - maintenanceScheduleKeys.lists() — the vehicle's schedule list
- *  - maintenanceScheduleKeys.detail(id) — the row itself
- *  - maintenanceScheduleKeys.queues() — a PATCH can move a schedule into or out
- *    of the fleet's upcoming/overdue queues, and reactivating one (the
- *    conversion path) puts it back in scope for them
- *  - vehicleKeys.detail(vehicleId) — nextDue is server-derived from the row, so
- *    the vehicle view goes stale too. Same key set as the sibling completion
- *    mutation.
- */
+/** PATCH /api/fleet/maintenance-schedules/{id} — partial update. */
 export function useUpdateMaintenanceSchedule(vehicleId: string) {
   const queryClient = useQueryClient();
   return useMutation({
@@ -401,35 +425,25 @@ export function useUpdateMaintenanceSchedule(vehicleId: string) {
       id: string;
       attributes: UpdateMaintenanceScheduleAttributes;
     }) => maintenanceScheduleService.patch(id, attributes),
-    onSettled: (_data, _error, variables) => {
-      void queryClient.invalidateQueries({ queryKey: maintenanceScheduleKeys.lists() });
-      void queryClient.invalidateQueries({
-        queryKey: maintenanceScheduleKeys.detail(variables.id),
-      });
-      void queryClient.invalidateQueries({ queryKey: maintenanceScheduleKeys.queues() });
-      void queryClient.invalidateQueries({ queryKey: vehicleKeys.detail(vehicleId) });
-    },
+    onSettled: () => invalidateScheduleQueries(queryClient, vehicleId),
   });
 }
 
 /** DELETE /api/fleet/maintenance-schedules/{id} */
-export function useDeleteMaintenanceSchedule() {
+export function useDeleteMaintenanceSchedule(vehicleId: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (id: string) => maintenanceScheduleService.remove(id),
-    onSettled: (_data, _error, id) => {
-      void queryClient.invalidateQueries({ queryKey: maintenanceScheduleKeys.lists() });
-      void queryClient.invalidateQueries({ queryKey: maintenanceScheduleKeys.detail(id) });
-    },
+    onSettled: () => invalidateScheduleQueries(queryClient, vehicleId),
   });
 }
 
 /**
  * POST /api/fleet/maintenance-schedules/{id}/complete
  *
- * On success invalidates:
+ * On settle invalidates:
  *  - maintenanceRecordKeys.lists() — a new record was created
- *  - maintenanceScheduleKeys.lists() — schedule state changes
+ *  - everything invalidateScheduleQueries covers — schedule state changes
  *  - odometer queries (vehicle list/detail, mileage, dashboards) — completion appends a mileage record
  */
 export function useCompleteMaintenanceSchedule(vehicleId: string) {
@@ -444,7 +458,7 @@ export function useCompleteMaintenanceSchedule(vehicleId: string) {
     }) => maintenanceScheduleService.complete(id, attributes),
     onSettled: () => {
       void queryClient.invalidateQueries({ queryKey: maintenanceRecordKeys.lists() });
-      void queryClient.invalidateQueries({ queryKey: maintenanceScheduleKeys.lists() });
+      invalidateScheduleQueries(queryClient, vehicleId);
       invalidateOdometerQueries(queryClient, vehicleId);
     },
   });
