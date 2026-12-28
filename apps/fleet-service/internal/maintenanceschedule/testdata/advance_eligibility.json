@@ -1,0 +1,121 @@
+[
+  {
+    "name": "mileage: advances from a first-due anchor",
+    "schedule": { "recurrenceType": "mileage", "intervalMiles": 5000, "dueMileage": 68000 },
+    "service": { "date": "2026-10-26", "mileage": 68000 },
+    "reason": "",
+    "due": { "mileage": 73000 }
+  },
+  {
+    "name": "mileage: equal due point is allowed",
+    "schedule": { "recurrenceType": "mileage", "intervalMiles": 5000, "dueMileage": 68538 },
+    "service": { "date": "2026-10-26", "mileage": 63538 },
+    "reason": "",
+    "due": { "mileage": 68538 }
+  },
+  {
+    "name": "mileage: never completed, would move earlier",
+    "schedule": { "recurrenceType": "mileage", "intervalMiles": 5000, "dueMileage": 70000 },
+    "service": { "date": "2026-10-26", "mileage": 64999 },
+    "reason": "movesDueEarlier",
+    "due": { "mileage": 69999 }
+  },
+  {
+    "name": "mileage: no reading",
+    "schedule": { "recurrenceType": "mileage", "intervalMiles": 5000, "dueMileage": 68000 },
+    "service": { "date": "2026-10-26", "mileage": 0 },
+    "reason": "needsMileage",
+    "due": {}
+  },
+  {
+    "name": "mileage: last completed at zero",
+    "schedule": { "recurrenceType": "mileage", "intervalMiles": 5000, "lastCompletedDate": "2026-06-01T00:00:00Z" },
+    "service": { "date": "2026-07-01", "mileage": 60000 },
+    "reason": "",
+    "due": { "mileage": 65000 }
+  },
+  {
+    "name": "mileage: before last completion",
+    "schedule": { "recurrenceType": "mileage", "intervalMiles": 5000, "lastCompletedDate": "2026-06-01T00:00:00Z", "lastCompletedMileage": 60000 },
+    "service": { "date": "2026-05-31", "mileage": 61000 },
+    "reason": "beforeLastCompleted",
+    "due": { "mileage": 66000 }
+  },
+  {
+    "name": "time: same day as a completion with a time of day",
+    "schedule": { "recurrenceType": "time", "intervalMonths": 6, "lastCompletedDate": "2026-06-01T15:30:00Z" },
+    "service": { "date": "2026-06-01", "mileage": 0 },
+    "reason": "",
+    "due": { "date": "2026-12-01" }
+  },
+  {
+    "name": "time: mileage is not needed",
+    "schedule": { "recurrenceType": "time", "intervalMonths": 6, "lastCompletedDate": "2026-01-15T00:00:00Z" },
+    "service": { "date": "2026-07-20", "mileage": 0 },
+    "reason": "",
+    "due": { "date": "2027-01-20" }
+  },
+  {
+    "name": "time: month-end overflow",
+    "schedule": { "recurrenceType": "time", "intervalMonths": 1, "lastCompletedDate": "2025-12-31T00:00:00Z" },
+    "service": { "date": "2026-01-31", "mileage": 0 },
+    "reason": "",
+    "due": { "date": "2026-03-03" }
+  },
+  {
+    "name": "time: overflow makes a later service due earlier",
+    "schedule": { "recurrenceType": "time", "intervalMonths": 1, "lastCompletedDate": "2026-01-31T00:00:00Z" },
+    "service": { "date": "2026-02-01", "mileage": 0 },
+    "reason": "movesDueEarlier",
+    "due": { "date": "2026-03-01" }
+  },
+  {
+    "name": "hybrid: advances both anchors",
+    "schedule": { "recurrenceType": "hybrid", "intervalMonths": 12, "intervalMiles": 5000, "dueDate": "2026-12-01T00:00:00Z", "dueMileage": 70000 },
+    "service": { "date": "2026-11-20", "mileage": 69000 },
+    "reason": "",
+    "due": { "date": "2027-11-20", "mileage": 74000 }
+  },
+  {
+    "name": "hybrid: mileage alone moves earlier",
+    "schedule": { "recurrenceType": "hybrid", "intervalMonths": 12, "intervalMiles": 5000, "lastCompletedDate": "2026-01-01T00:00:00Z", "lastCompletedMileage": 60000 },
+    "service": { "date": "2026-03-01", "mileage": 59000 },
+    "reason": "movesDueEarlier",
+    "due": { "date": "2027-03-01", "mileage": 64000 }
+  },
+  {
+    "name": "hybrid: one anchor, date moves earlier",
+    "schedule": { "recurrenceType": "hybrid", "intervalMonths": 6, "intervalMiles": 5000, "dueDate": "2027-03-01T00:00:00Z", "lastCompletedDate": "2026-06-01T00:00:00Z", "lastCompletedMileage": 60000 },
+    "service": { "date": "2026-08-01", "mileage": 62000 },
+    "reason": "movesDueEarlier",
+    "due": { "date": "2027-02-01", "mileage": 67000 }
+  },
+  {
+    "name": "hybrid: no reading",
+    "schedule": { "recurrenceType": "hybrid", "intervalMonths": 12, "intervalMiles": 5000, "dueDate": "2026-12-01T00:00:00Z", "dueMileage": 70000 },
+    "service": { "date": "2026-11-20", "mileage": 0 },
+    "reason": "needsMileage",
+    "due": {}
+  },
+  {
+    "name": "one-time mileage",
+    "schedule": { "recurrenceType": "mileage", "oneTime": true, "dueMileage": 60000 },
+    "service": { "date": "2026-10-26", "mileage": 40000 },
+    "reason": "",
+    "due": {}
+  },
+  {
+    "name": "one-time time without a reading",
+    "schedule": { "recurrenceType": "time", "oneTime": true, "dueDate": "2026-12-01T00:00:00Z" },
+    "service": { "date": "2026-10-26", "mileage": 0 },
+    "reason": "",
+    "due": {}
+  },
+  {
+    "name": "one-time hybrid without a reading",
+    "schedule": { "recurrenceType": "hybrid", "oneTime": true, "dueDate": "2026-12-01T00:00:00Z", "dueMileage": 60000 },
+    "service": { "date": "2026-10-26", "mileage": 0 },
+    "reason": "needsMileage",
+    "due": {}
+  }
+]
